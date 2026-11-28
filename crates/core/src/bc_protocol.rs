@@ -45,6 +45,7 @@ mod services;
 mod set_helpers;
 mod siren;
 mod snap;
+mod storage;
 mod stream;
 mod stream_info;
 mod support;

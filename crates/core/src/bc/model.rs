@@ -92,6 +92,11 @@ pub const MSG_ID_PING: u32 = 93;
 pub const MSG_ID_SET_AUTO_REBOOT: u32 = 100;
 /// Read the `<AutoReboot>` schedule.
 pub const MSG_ID_GET_AUTO_REBOOT: u32 = 101;
+/// Read `<HddInfoList>`: the camera's own view of its storage volumes. A
+/// header-only request (no body, no Extension — the reference client sends
+/// `sendXml({ cmdId: 102 })` with no channel argument). Captured 2026-09-22
+/// on a standalone E1 Outdoor PoE and a Home Hub child.
+pub const MSG_ID_GET_HDD_INFO_LIST: u32 = 102;
 /// General system info messages have this ID
 pub const MSG_ID_GET_GENERAL: u32 = 104;
 /// Setting general system info (clock mostly) messages have this ID
@@ -119,6 +124,13 @@ pub const MSG_ID_GET_WIFI: u32 = 116;
 pub const MSG_ID_PUSH_INFO: u32 = 124;
 /// Send a test email configuration
 pub const MSG_ID_TEST_EMAIL: u32 = 141;
+/// The recording calendar: `<DayRecords>` names a month and one or more
+/// channels (with their UIDs) in the **body** — no Extension — and the reply
+/// answers which days of that month hold footage. A request without the body
+/// answers 400. Captured from the official app 2026-09-20 (E1 Outdoor PoE
+/// v3.1.0.5223; Home Hub v3.3.0.456 child channels 0/1/3, three channels in
+/// one call).
+pub const MSG_ID_GET_DAY_RECORDS: u32 = 142;
 /// StreamInfoList messages have this ID
 pub const MSG_ID_STREAM_INFO_LIST: u32 = 146;
 /// Used to get the abilities of a user
@@ -167,6 +179,13 @@ pub const MSG_ID_FLOODLIGHT_STATUS_LIST: u32 = 291;
 pub const MSG_ID_GET_ZOOM_FOCUS: u32 = 294;
 /// Used for camera Zoom write
 pub const MSG_ID_SET_ZOOM_FOCUS: u32 = 295;
+/// Per-channel `<VersionInfo>` of an NVR/hub: names the channel in the
+/// Extension (`channelId` + `chnType`), answered with that channel's own
+/// name/type/serial/firmware block plus hub-only fields. The app asks it per
+/// hub channel (39-51 times per session — reference-client note); the request
+/// and reply shapes are captured. bairelay reads it through
+/// [`BcCamera::channel_version`](crate::bc_protocol::BcCamera::channel_version).
+pub const MSG_ID_GET_CHANNEL_VERSION: u32 = 318;
 /// Read one AI-detection type's `<AiDetectCfg>`. The request names the type,
 /// so there is no single all-types read.
 ///

@@ -365,6 +365,16 @@ pub struct BcXml {
 	/// The motion-detection block in the getter's shape. Read-only.
 	#[serde(default, rename = "MdAlarm", skip_serializing_if = "Option::is_none")]
 	pub md_alarm: Option<MdAlarm>,
+	/// `<HddInfoList>` — the camera's own view of its storage volumes, msg
+	/// 102. Read-only: nothing in this bridge formats or mounts, so no setter
+	/// is modelled (none exists in the reference sources we trust either).
+	#[serde(default, rename = "HddInfoList", skip_serializing_if = "Option::is_none")]
+	pub hdd_info_list: Option<HddInfoList>,
+	/// `<DayRecords>` — msg 142, the recording calendar: this struct carries
+	/// the request (month + channels with uids) and the reply (day lists) in
+	/// one shape, because the wire does too.
+	#[serde(default, rename = "DayRecords", skip_serializing_if = "Option::is_none")]
+	pub day_records: Option<DayRecords>,
 }
 
 impl BcXml {
@@ -826,9 +836,19 @@ pub struct DeviceInfo {
 	pub device_type: Option<String>,
 }
 
-/// VersionInfo xml
+/// VersionInfo xml — the reply to msg 80 (the session device) and to the
+/// per-channel msg 318 (an NVR/hub child). The msg 80 firmware in the field
+/// sends only the original eight tags; the extra fields below appear in the
+/// captured 318 reply and stay `None`/empty for every other reader.
 #[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
 pub struct VersionInfo {
+	/// XML version attribute. Absent on the msg 80 reply this struct was
+	/// first written for, present (`"1.1"`) on the captured 318 reply.
+	#[serde(default, rename = "@version", skip_serializing_if = "String::is_empty")]
+	pub version: String,
+	/// Channel this block describes. Sent by the 318 reply; absent on msg 80.
+	#[serde(default, rename = "channelId", skip_serializing_if = "Option::is_none")]
+	pub channel_id: Option<u8>,
 	/// Name assigned to the camera
 	#[serde(default)]
 	pub name: String,
@@ -854,6 +874,236 @@ pub struct VersionInfo {
 	/// Unusure possibly a more detailed hardware version e.g. `"IPC_51716M110000000100000"`
 	#[serde(default)]
 	pub detail: String,
+	/// Hub 318 replies only: observed as the literal `"IEClient"`.
+	#[serde(default, rename = "IEClient", skip_serializing_if = "Option::is_none")]
+	pub ie_client: Option<String>,
+	/// Hub 318 replies only: the Wi-Fi coprocessor build (a `cc3200` chip
+	/// version), e.g. `"0528_513_5268"`.
+	#[serde(
+		default,
+		rename = "cc3200Version",
+		skip_serializing_if = "Option::is_none"
+	)]
+	pub cc3200_version: Option<String>,
+	/// Hub 318 replies only: seen as the empty text. Kept `Option` so "the
+	/// tag was there and empty" and "no tag at all" stay distinguishable.
+	#[serde(default, rename = "spVersion", skip_serializing_if = "Option::is_none")]
+	pub sp_version: Option<String>,
+	/// Hub 318 replies only: the firmware package suffix, e.g. `"pak"`.
+	#[serde(default, rename = "pakSuffix", skip_serializing_if = "Option::is_none")]
+	pub pak_suffix: Option<String>,
+	/// Hub 318 replies only: what the captured reply labels help-related
+	/// capability flags, e.g. `"blackPointsLevel=0"`. Semantics unknown; the
+	/// text is relayed as the camera wrote it.
+	#[serde(default, rename = "helpVersion", skip_serializing_if = "Option::is_none")]
+	pub help_version: Option<String>,
+}
+
+/// `<HddInfoList>` — the reply to msg 102: one `<HddInfo>` per storage
+/// volume, exactly as the camera describes it.
+///
+/// Two traps, both measured from the 2026-09-22 captures:
+///
+/// - **Size is split across two fields.** `capacity` is whole gigabytes and
+///   `capacity_m` the megabyte remainder: the E1 Outdoor PoE answers 238 +
+///   271, i.e. a quarter of a gigabyte more than `capacity` alone reads.
+///   Newer firmware (the Home Hub) also sends `capacity_v2`/`remain_size_v2`
+///   as exact byte counts; when present they are authoritative.
+/// - **`number` is not an ordinal**: the Home Hub calls its card 17.
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+pub struct HddInfoList {
+	/// XML Version
+	#[serde(default, rename = "@version")]
+	pub version: String,
+	/// The volumes. An empty list is a camera with nothing mounted — see
+	/// [`crate::bc_protocol::BcCamera::get_hdd_info_list`] for why that is
+	/// not the same sentence as "the camera refused".
+	#[serde(default, rename = "HddInfo")]
+	pub volumes: Vec<HddInfo>,
+}
+
+/// One `<HddInfo>` entry. Every tag is optional on the wire except the six
+/// the standalone answers; the hub adds `type` and `index`.
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+pub struct HddInfo {
+	/// The camera's own id for this volume. Not an index.
+	#[serde(default, rename = "number", skip_serializing_if = "Option::is_none")]
+	pub number: Option<u32>,
+	/// Total size, whole gigabytes. Pair with [`Self::capacity_m`].
+	#[serde(default, rename = "capacity", skip_serializing_if = "Option::is_none")]
+	pub capacity: Option<u32>,
+	/// Megabyte remainder of [`Self::capacity`].
+	#[serde(default, rename = "capacityM", skip_serializing_if = "Option::is_none")]
+	pub capacity_m: Option<u32>,
+	/// 1 = formatted and writable, 0 = a card the camera cannot write to.
+	#[serde(default, rename = "format", skip_serializing_if = "Option::is_none")]
+	pub format: Option<u8>,
+	/// 1 = mounted, 0 = nothing there.
+	#[serde(default, rename = "mount", skip_serializing_if = "Option::is_none")]
+	pub mount: Option<u8>,
+	/// Free space, whole gigabytes. Pair with [`Self::remain_size_m`].
+	#[serde(default, rename = "remainSize", skip_serializing_if = "Option::is_none")]
+	pub remain_size: Option<u32>,
+	/// Megabyte remainder of [`Self::remain_size`].
+	#[serde(default, rename = "remainSizeM", skip_serializing_if = "Option::is_none")]
+	pub remain_size_m: Option<u32>,
+	/// Exact total size in bytes — newer firmware only, authoritative when
+	/// present.
+	#[serde(default, rename = "capacityV2", skip_serializing_if = "Option::is_none")]
+	pub capacity_v2: Option<u64>,
+	/// Exact free space in bytes — newer firmware only, authoritative when
+	/// present.
+	#[serde(default, rename = "remainSizeV2", skip_serializing_if = "Option::is_none")]
+	pub remain_size_v2: Option<u64>,
+	/// Storage kind — newer firmware only; values beyond the captured `1`
+	/// are undocumented, so it is relayed as the camera's own number.
+	#[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+	pub storage_type: Option<u32>,
+	/// Slot index — newer firmware only.
+	#[serde(default, rename = "index", skip_serializing_if = "Option::is_none")]
+	pub index: Option<u32>,
+}
+
+impl HddInfo {
+	/// Total size in megabytes, from the byte count when the camera sent one
+	/// and from the GB + MB split pair otherwise. `None` when the camera
+	/// stated neither — a size that was not read is not a size of zero.
+	///
+	/// 1024-based MB, matching how the split pair adds up (238 × 1024 + 271).
+	/// The byte count divided by 1024² is not always an integer; it is
+	/// truncated here, the same way the split pair is inherently coarse.
+	pub fn capacity_mb(&self) -> Option<u64> {
+		match self.capacity_v2 {
+			Some(bytes) => Some(bytes / (1024 * 1024)),
+			None => match (self.capacity, self.capacity_m) {
+				(Some(gb), Some(mb)) => Some(u64::from(gb) * 1024 + u64::from(mb)),
+				_ => None,
+			},
+		}
+	}
+
+	/// Free space in megabytes, on the same terms as
+	/// [`Self::capacity_mb`].
+	pub fn remain_mb(&self) -> Option<u64> {
+		match self.remain_size_v2 {
+			Some(bytes) => Some(bytes / (1024 * 1024)),
+			None => match (self.remain_size, self.remain_size_m) {
+				(Some(gb), Some(mb)) => Some(u64::from(gb) * 1024 + u64::from(mb)),
+				_ => None,
+			},
+		}
+	}
+}
+
+/// `<DayRecords>` — msg 142, both directions in one shape: the request names
+/// a month and one `<DayRecord>` per channel asked (with that channel's
+/// `<uid>`), the reply echoes the envelope and replaces each entry's tail
+/// with a `<dayTypeList>` of the days that hold footage.
+///
+/// Captured from the official app 2026-09-20 (standalone E1 Outdoor PoE
+/// v3.1.0.5223 and Home Hub v3.3.0.456 child channels 0/1/3, verified live
+/// with three channels in one call). A request **without** this body answers
+/// 400 — msg 142 is body-addressed, and the header channel is not what
+/// selects the camera: the `<uid>` is (a hub reply to a mismatched
+/// channel/uid pair carries the *uid*'s channel's days, verified live).
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+pub struct DayRecords {
+	/// XML Version
+	#[serde(default, rename = "@version")]
+	pub version: String,
+	/// First instant of the window — always `y/m/1 00:00:00` in the captures.
+	#[serde(default, rename = "startTime", skip_serializing_if = "Option::is_none")]
+	pub start_time: Option<BcDateTime>,
+	/// Last instant of the window — always `y/m/last-day 23:59:59` in the
+	/// captures. The window is a calendar month in the camera's own wall
+	/// clock; there is no instant to convert and no time zone involved.
+	#[serde(default, rename = "endTime", skip_serializing_if = "Option::is_none")]
+	pub end_time: Option<BcDateTime>,
+	/// The per-channel entries, request and reply alike.
+	#[serde(default, rename = "DayRecordList")]
+	pub list: DayRecordList,
+}
+
+/// The `<DayRecordList>` wrapper: one `<DayRecord>` per channel.
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+pub struct DayRecordList {
+	/// The entries, in request order.
+	#[serde(default, rename = "DayRecord")]
+	pub records: Vec<DayRecord>,
+}
+
+/// One `<DayRecord>`: the channel being asked for, and in the reply the days
+/// that answer carries.
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+pub struct DayRecord {
+	/// Position in the request's list. The reply echoes it.
+	#[serde(default, rename = "index", skip_serializing_if = "Option::is_none")]
+	pub index: Option<u8>,
+	/// The channel the device is answering for. On a hub this is what the
+	/// **uid** selected, which is not necessarily the `channelId` the request
+	/// named.
+	#[serde(default, rename = "channelId", skip_serializing_if = "Option::is_none")]
+	pub channel_id: Option<u8>,
+	/// The device UID. Request-only in every capture: no reply ever echoed
+	/// one, so it is skipped when `None` and a reply parses to `None`.
+	/// On a hub it selects the camera; on a standalone camera it is echoed
+	/// or ignored (a wrong one still answers).
+	#[serde(default, rename = "uid", skip_serializing_if = "Option::is_none")]
+	pub uid: Option<String>,
+	/// The days with footage — reply-only, and absent from the request.
+	/// `Some(vec![])` (the captured `<dayTypeList/>`) means an empty month;
+	/// `None` means no list at all (which is what a request carries).
+	#[serde(default, rename = "dayTypeList", skip_serializing_if = "Option::is_none")]
+	pub day_types: Option<DayTypeList>,
+}
+
+/// The `<dayTypeList>` wrapper. An empty month answers with the empty
+/// self-closing `<dayTypeList/>`, which is a *present empty* list, not a
+/// missing one — hence the wrapper is `Option` and its contents a `Vec`.
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+pub struct DayTypeList {
+	/// One entry per day with footage. A day without footage is absent.
+	#[serde(default, rename = "dayType")]
+	pub days: Vec<DayType>,
+}
+
+/// One `<dayType>`: a day and what kind of footage it holds.
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+pub struct DayType {
+	/// Day of month **minus one** — the wire counts from zero. The typed
+	/// reader hands back 1-based days; this raw field keeps the capture's
+	/// meaning for anyone reading the struct directly.
+	#[serde(default, rename = "index", skip_serializing_if = "Option::is_none")]
+	pub index: Option<u8>,
+	/// Footage kind. An **open vocabulary**: only `"normal"` has been
+	/// observed, so it is relayed as a string and never enumerated.
+	#[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+	pub day_type: Option<String>,
+}
+
+/// The `<startTime>`/`<endTime>` calendar instant of msg 142. All six tags
+/// are present in every capture; every field is `Option` so a reply that
+/// truncates still parses.
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+pub struct BcDateTime {
+	/// Calendar year, e.g. `2026`.
+	#[serde(default, rename = "year", skip_serializing_if = "Option::is_none")]
+	pub year: Option<u16>,
+	/// Month, 1-12.
+	#[serde(default, rename = "month", skip_serializing_if = "Option::is_none")]
+	pub month: Option<u8>,
+	/// Day of month, 1-based.
+	#[serde(default, rename = "day", skip_serializing_if = "Option::is_none")]
+	pub day: Option<u8>,
+	/// Hour, 0-23.
+	#[serde(default, rename = "hour", skip_serializing_if = "Option::is_none")]
+	pub hour: Option<u8>,
+	/// Minute, 0-59.
+	#[serde(default, rename = "minute", skip_serializing_if = "Option::is_none")]
+	pub minute: Option<u8>,
+	/// Second, 0-59.
+	#[serde(default, rename = "second", skip_serializing_if = "Option::is_none")]
+	pub second: Option<u8>,
 }
 
 /// Resolution xml
@@ -923,6 +1173,13 @@ pub struct Extension {
 	/// The channel ID. This is usually `0` unless using an NVR
 	#[serde(default, rename = "channelId", skip_serializing_if = "Option::is_none")]
 	pub channel_id: Option<u8>,
+	/// The channel *type* an NVR/hub per-channel request (msg 318) names
+	/// alongside `channel_id`. Only ever observed in the captured 318 request
+	/// (`<chnType>0</chnType>`); the value is the child's own `type` in the
+	/// hub's `channelinfo` push. Every other known command's Extension omits
+	/// it, so it stays `None` — and skipped on the wire — everywhere else.
+	#[serde(default, rename = "chnType", skip_serializing_if = "Option::is_none")]
+	pub chn_type: Option<u8>,
 	/// The rfID used in the PIR
 	#[serde(default, rename = "rfId", skip_serializing_if = "Option::is_none")]
 	pub rf_id: Option<u8>,
@@ -953,6 +1210,7 @@ impl Default for Extension {
 			user_name: None,
 			token: None,
 			channel_id: None,
+			chn_type: None,
 			rf_id: None,
 			check_pos: None,
 			check_value: None,
