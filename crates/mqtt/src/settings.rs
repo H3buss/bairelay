@@ -447,6 +447,86 @@ impl SettingCommand {
 	}
 }
 
+/// Does this bridge have **any** way to write this family?
+///
+/// `accepts` answers the narrower question — *this leaf, this value*. A caller
+/// holding a leaf it has just refused needs the wider one, because the two
+/// refusal reasons are different obligations:
+///
+/// * a leaf `accepts` for some value but not this one → the operator's value is
+///   out of bounds, and fixing it is theirs to do;
+/// * a family with no writer at all → **no** value will ever be accepted, and
+///   telling them to go and check the accepted values sends them looking for
+///   something that does not exist.
+///
+/// Eleven of the sixteen families have a SET path here. The five that do not are
+/// read for their state only: `<Shelter>` (52), `<sleepState>` (574),
+/// `<WifiSignal>` (115) and `<BatteryInfo>` (253) have no setter in the protocol
+/// core at all — for the mask in particular the child tags of `shelterList` have
+/// never been captured, and returning the block amputated of them is a write the
+/// firmware swallows without a word. `Ai` is not a block but a verdict: the tag
+/// that turns on a detection type has never been read anywhere.
+///
+/// Note what this is **not**: the engine's `Writability`/`Verdict` answers a
+/// different question — *did the camera give back the block it just sent* — which
+/// is about a particular camera's carrier (`<MdAlarm>` versus `<MD>`) and belongs
+/// to the discovery and the re-read plan. That question cannot answer this one,
+/// because a family with no SET command was never going to send a block back.
+pub fn has_writer(family: Family) -> bool {
+	matches!(
+		family,
+		Family::Audio
+			| Family::Denoise
+			| Family::Image
+			| Family::Osd
+			| Family::Motion
+			| Family::Pir
+			| Family::Ntp
+			| Family::Dst
+			| Family::AutoReboot
+			| Family::General
+			| Family::Chime
+	)
+}
+
+/// Why this family has no writer, in one sentence the operator can act on.
+///
+/// `None` for a family that *does* have a writer: the caller then has a real
+/// camera verdict to report, and inventing a permanent reason would bury it. The
+/// wording names the missing piece rather than saying "not supported", because
+/// the five reasons are different facts with different consequences.
+pub fn no_writer_reason(family: Family) -> Option<&'static str> {
+	Some(match family {
+		// The refusal is ours, not the camera's: 53 exists, but writing a
+		// `<Shelter>` without its masks is a change the firmware applies to
+		// nothing and reports as success. `concat!` rather than a `\`-continued
+		// literal, because a continuation inherits the next line's indentation
+		// into the text — which is tabs here, in a sentence meant to be read.
+		Family::Mask => concat!(
+			"the masks inside <shelterList> were never captured, so rewriting ",
+			"<Shelter> would send the block back without them and the firmware ",
+			"would take that in silence"
+		),
+		Family::Sleep => concat!(
+			"the protocol has no setter for <sleepState>: the camera reports ",
+			"the sleep state, it does not accept one"
+		),
+		Family::Wifi => concat!(
+			"<WifiSignal> is a measurement of the link the camera sits on, ",
+			"not a configuration it would act on"
+		),
+		Family::Battery => concat!(
+			"<BatteryInfo> is a reading of the cell, not a configuration ",
+			"it would act on"
+		),
+		Family::Ai => concat!(
+			"the tag that switches a detection type on has never been read ",
+			"from any camera, so there is no block to write back"
+		),
+		_ => return None,
+	})
+}
+
 /// Is `(family, leaf)` a command this bridge can write? Used by the discovery
 /// coherence test: every HA entity with a `command_topic` has to land here.
 pub fn accepts(family_slug: &str, leaf: &str) -> bool {
@@ -751,6 +831,51 @@ mod tests {
 				SettingCommand::parse(Family::Chime, "volume", v),
 				None,
 				"{v} is not a value the document knows"
+			);
+		}
+	}
+}
+
+#[cfg(test)]
+mod writer_tests {
+	use super::*;
+
+	#[test]
+	fn exactly_five_families_have_no_writer() {
+		let sans: Vec<Family> = Family::ALL
+			.into_iter()
+			.filter(|f| !has_writer(*f))
+			.collect();
+		assert_eq!(
+			sans,
+			vec![Family::Battery, Family::Mask, Family::Sleep, Family::Wifi, Family::Ai],
+			"the read-only families are a documented list; adding a family to Family::ALL \
+			 without deciding its writability must fail here"
+		);
+		assert_eq!(Family::ALL.len() - sans.len(), 11);
+	}
+
+	#[test]
+	fn every_read_only_family_explains_itself() {
+		for family in Family::ALL {
+			let reason = no_writer_reason(family);
+			if has_writer(family) {
+				assert!(
+					reason.is_none(),
+					"{:?} has a writer, so it must not be handed a permanent reason",
+					family
+				);
+				continue;
+			}
+			let texte =
+				reason.unwrap_or_else(|| panic!("{:?} is read-only and owes a reason", family));
+			assert!(texte.len() > 40, "{:?}: reason too terse to act on: {texte}", family);
+			// The `\`-continued literals must not have swallowed a space or kept
+			// the indentation of the next line into a visible gap.
+			assert!(
+				!texte.contains("  "),
+				"{:?}: the continuation left a gap in: {texte}",
+				family
 			);
 		}
 	}

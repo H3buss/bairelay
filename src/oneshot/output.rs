@@ -499,6 +499,13 @@ pub struct SettingsFamily {
 	/// reason recorded".
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub reason: Option<String>,
+	/// Why this bridge has no command for the family at all, for the five it has
+	/// none for. Deliberately **not** folded into `reason`: that one is this
+	/// camera refusing a write, this one is the bridge stating a permanent limit
+	/// — merging them would make a healthy battery look like it had refused
+	/// something, and a genuine refusal look like boilerplate.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub not_writable: Option<String>,
 	/// The leaves the camera printed. A leaf is **absent** when the camera did
 	/// not print that tag; it is never printed with an invented value.
 	pub leaves: Vec<SettingsLeaf>,
@@ -1450,6 +1457,12 @@ fn format_human(outcome: &Outcome) -> (String, String) {
 				));
 				if let Some(reason) = &family.reason {
 					out.push_str(&format!("    refused: {}\n", shown(reason)));
+				}
+				// Labelled `no write command here`, not `refused`: nobody refused
+				// anything — this bridge simply has no SET for the family, and it
+				// would say so on a camera having a perfect night.
+				if let Some(limite) = &family.not_writable {
+					out.push_str(&format!("    no write command here: {}\n", shown(limite)));
 				}
 				if family.leaves.is_empty() && family.reason.is_none() {
 					out.push_str("    (the camera printed no leaf for this family)\n");
@@ -2797,6 +2810,7 @@ mod tests {
 					family: "image".into(),
 					verdict: Some("writable".into()),
 					reason: None,
+					not_writable: None,
 					leaves: vec![
 						SettingsLeaf {
 							name: "bright".into(),
@@ -2813,7 +2827,19 @@ mod tests {
 					family: "motion".into(),
 					verdict: Some("read-only".into()),
 					reason: Some("the camera refused the command (code 400)".into()),
+					not_writable: None,
 					leaves: vec![],
+					json: None,
+				},
+				SettingsFamily {
+					family: "battery".into(),
+					verdict: Some("read-only".into()),
+					reason: None,
+					not_writable: Some("<BatteryInfo> is a reading".into()),
+					leaves: vec![SettingsLeaf {
+						name: "voltage".into(),
+						value: Some("3.7".into()),
+					}],
 					json: None,
 				},
 			],
@@ -2845,6 +2871,39 @@ mod tests {
 			stdout.contains("refused: the camera refused the command (code 400)"),
 			"{stdout}"
 		);
+		// A family the camera never refused, which the bridge simply cannot
+		// write, must not be printed as a refusal — and its reason must still
+		// reach the operator, under its own label.
+		assert!(stdout.contains("battery [read-only]"), "{stdout}");
+		assert!(stdout.contains("no write command here:"), "{stdout}");
+		assert_eq!(
+			stdout.matches("refused:").count(),
+			1,
+			"only the motion family was refused by the camera:\n{stdout}"
+		);
+	}
+
+	/// What the operator reads for a family the bridge cannot write and the
+	/// camera never refused: the verdict, the bridge's own limit on its own line,
+	/// and the leaves — not a `refused:` heading. Pinned here because the doc
+	/// quotes this shape.
+	#[test]
+	fn human_settings_shows_a_read_only_family_without_calling_it_a_refusal() {
+		let (stdout, _) = format_success(Mode::Human, &settings_outcome());
+		let ligne = stdout
+			.lines()
+			.find(|l| l.starts_with("  battery"))
+			.expect("the battery family is printed");
+		let suivante = stdout
+			.lines()
+			.nth(stdout.lines().position(|l| l == ligne).unwrap() + 1)
+			.expect("the limit follows the family");
+		assert_eq!(ligne, "  battery [read-only]");
+		assert!(
+			suivante.starts_with("    no write command here: <BatteryInfo>"),
+			"{suivante}"
+		);
+		assert!(!suivante.contains("refused"), "{suivante}");
 	}
 
 	/// `requested != kept` is the whole reason the writes are carried: a firmware
@@ -2888,6 +2947,21 @@ mod tests {
 		assert_eq!(v["families"][0]["leaves"][1]["name"], "contrast");
 		assert!(v["families"][0]["leaves"][1]["value"].is_null());
 		assert_eq!(v["families"][1]["verdict"], "read-only");
+		// `not_writable` is absent for a family the bridge can write, and present
+		// beside a **healthy** read-only family — the two fields answer different
+		// questions and a script must be able to tell them apart.
+		assert!(v["families"][0].get("not_writable").is_none());
+		assert!(v["families"][1].get("not_writable").is_none());
+		assert!(v["families"][1].get("reason").is_some());
+		assert_eq!(v["families"][2]["verdict"], "read-only");
+		assert!(
+			v["families"][2].get("reason").is_none(),
+			"the camera refused nothing here: {v}"
+		);
+		assert!(v["families"][2]["not_writable"]
+			.as_str()
+			.unwrap()
+			.contains("<BatteryInfo>"));
 		assert_eq!(v["writes"][0]["requested"], "130");
 		assert_eq!(v["writes"][0]["kept"], "130");
 	}
@@ -3063,6 +3137,7 @@ mod tests {
 				family: "osd".into(),
 				verdict: None,
 				reason: None,
+				not_writable: None,
 				leaves: vec![SettingsLeaf {
 					name: "name".into(),
 					value: Some("a\u{1b}[31mred".into()),

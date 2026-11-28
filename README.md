@@ -376,7 +376,7 @@ Camera commands:
   siren          Trigger the siren once
   abilities      Dump the camera's abilityInfo XML + parsed permissions
   webhook        Read the camera's HTTP webhook configuration
-  settings       Read (or with --set, rewrite) any settings family
+  settings       Read any settings family; --set rewrites the writable ones
   ir-led         Query or set the night-vision (IR) LEDs
   time           Print the camera clock and time zone
   link           Print how the camera is connected

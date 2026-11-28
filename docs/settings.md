@@ -63,6 +63,42 @@ left with a silent switch:
   generation. The family is pinned read-only, with a reason, rather than
   publishing switches that cannot be told from ones that work.
 
+The command line states the same limit twice, in the two places an operator
+meets it, and the wording differs because the two situations ask for different
+things:
+
+```console
+$ bairelay settings driveway --set mask.enable=on
+error: usage error: mask is read-only: this bridge has no command for it, so --set enable cannot be sent whatever its value.
+`bairelay settings <camera> mask` shows what the camera reported; the value is changed on the camera itself (its own app), not here.
+```
+
+That refusal is not a value problem, and it is not allowed to read like one: on
+a family that *does* have a writer, an out-of-range value keeps the other
+message, pointing at the accepted leaves and ranges — because there the bounds
+are the operator's to fix. Both are exit 2 **before the camera is contacted**
+(around 8 ms against a refused address), so refusing a typo never costs a
+wake-up.
+
+Reading a read-only family is not a refusal, so it is not printed as one. The
+engine's `reason` topic stays empty when the camera gave the block back
+happily; the bridge's own limit is a separate line and a separate JSON key:
+
+```console
+$ bairelay settings driveway battery
+  battery [read-only]
+    no write command here: <BatteryInfo> is a reading of the cell, not a configuration it would act on
+    voltage: 3.62
+```
+
+(Both blocks are printed unwrapped, exactly as above: a reason the operator is
+meant to read is not worth re-wrapping in the terminal and breaking in a
+terminal narrower than this file.)
+
+`not_writable` in JSON, `reason` for what *this camera* refused: merging them
+would make a healthy battery look like it had refused something, and a real
+refusal look like boilerplate.
+
 The verdict of every read is one of four things (`Verdict`): **writable** (the
 block came back and we can send it back), **not writable** (structural proof we
 cannot send it back — this is the bridge refusing, not the camera), **transient**

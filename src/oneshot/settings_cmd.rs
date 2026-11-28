@@ -38,7 +38,7 @@
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use bairelay_mqtt::settings::{Family, SettingCommand};
+use bairelay_mqtt::settings::{has_writer, no_writer_reason, Family, SettingCommand};
 use bairelay_neolink_core::bc_protocol::BcCamera;
 
 use crate::settings::{self, Sink, Verdict};
@@ -112,16 +112,35 @@ impl Request {
 			})?;
 			let command =
 				SettingCommand::parse(family, &write.leaf, &write.value).ok_or_else(|| {
-					UsageError::new(format!(
-						"--set {spec} is not a value this bridge will send to {}.{}\n\
-						 Check the accepted leaves and ranges with \
-						 `bairelay settings <camera> {slug}` (read-only), or on the \
-						 `status/{slug}/json` topic.",
-						write.family_slug,
-						write.leaf,
-						spec = write.spec(),
-						slug = family.slug()
-					))
+					// Two refusals wear this one face and send the operator two
+					// different places. A leaf that would take some other value
+					// means the value is the typo: go and read the bounds. A
+					// family with no writer at all means no value is ever going
+					// to work, and pointing at "the accepted leaves" would send
+					// them hunting for a leaf that does not exist — on a camera
+					// they just paid a wake-up to look at.
+					if has_writer(family) {
+						UsageError::new(format!(
+							"--set {spec} is not a value this bridge will send to {}.{}\n\
+							 Check the accepted leaves and ranges with \
+							 `bairelay settings <camera> {slug}` (read-only), or on the \
+							 `status/{slug}/json` topic.",
+							write.family_slug,
+							write.leaf,
+							spec = write.spec(),
+							slug = family.slug()
+						))
+					} else {
+						UsageError::new(format!(
+							"{slug} is read-only: this bridge has no command for it, \
+							 so --set {leaf} cannot be sent whatever its value.\n\
+							 `bairelay settings <camera> {slug}` shows what the camera \
+							 reported; the value is changed on the camera itself \
+							 (its own app), not here.",
+							slug = family.slug(),
+							leaf = write.leaf,
+						))
+					}
 				})?;
 			write.command = Some(command);
 		}
@@ -365,6 +384,15 @@ fn collect(out: &Sink<'_>, verdicts: &[(Family, Verdict)]) -> Vec<SettingsFamily
 		.iter()
 		.map(|report| {
 			let verdict = Family::from_slug(&report.family).and_then(|family| {
+				// A family with no SET path can never be written, whatever the
+				// engine's carrier probe said, and printing `writable` here would
+				// promise a `--set` this same command refuses one line later. The
+				// downgrade goes one way only: a family that does have a writer
+				// keeps its engine verdict, because that is where a real camera
+				// refusal (`<MdAlarm>` in place of `<MD>`) shows up.
+				if !has_writer(family) {
+					return Some(verdict_slug(Verdict::NotWritable).to_string());
+				}
 				verdicts
 					.iter()
 					.find(|(f, _)| *f == family)
@@ -374,6 +402,13 @@ fn collect(out: &Sink<'_>, verdicts: &[(Family, Verdict)]) -> Vec<SettingsFamily
 				family: report.family.clone(),
 				verdict,
 				reason: report.reason.clone(),
+				// A separate field rather than a merge into `reason`: that one is
+				// the camera refusing *this* camera's block, and printing it for a
+				// healthy battery would report a refusal that never happened. This
+				// one is the bridge saying what it cannot do here, on every camera.
+				not_writable: Family::from_slug(&report.family)
+					.and_then(no_writer_reason)
+					.map(str::to_string),
 				leaves: report
 					.leaves
 					.iter()
@@ -556,6 +591,49 @@ mod tests {
 		assert!(err.contains("osd.nosuchleaf"), "{err}");
 	}
 
+	/// A family this bridge cannot write at all must say **that**. Pointing at
+	/// "the accepted leaves and ranges" would send the operator hunting for a
+	/// leaf that does not exist, and they would blame their own typing.
+	#[test]
+	fn a_family_with_no_writer_says_so_rather_than_blaming_the_value() {
+		for slug in ["mask", "sleep", "wifi", "battery", "ai"] {
+			let mut request = Request {
+				reads: Vec::new(),
+				writes: vec![write(&format!("{slug}.enable=on"))],
+			};
+			let err = request.check().unwrap_err().to_string();
+			assert!(
+				err.contains(&format!("{slug} is read-only")) && err.contains("whatever its value"),
+				"{slug}: {err}"
+			);
+			assert!(
+				!err.contains("accepted leaves"),
+				"{slug}: blamed the value for a missing command: {err}"
+			);
+			// And it says where the value is actually changed, because the
+			// operator still wants the mask on by the end of the evening.
+			assert!(err.contains("the camera itself"), "{slug}: {err}");
+		}
+	}
+
+	/// The other half: a family that **does** have a writer keeps the old advice.
+	/// Folding both refusals into one sentence would cost the operator the only
+	/// actionable part of the message — the bounds are theirs to fix.
+	#[test]
+	fn a_writable_family_with_an_out_of_range_value_is_still_blamed_on_the_value() {
+		let mut request = Request {
+			reads: Vec::new(),
+			writes: vec![write("motion.sensitivity=999")],
+		};
+		let err = request.check().unwrap_err().to_string();
+		assert!(
+			err.contains("is not a value this bridge will send"),
+			"{err}"
+		);
+		assert!(err.contains("accepted leaves and ranges"), "{err}");
+		assert!(!err.contains("is read-only"), "{err}");
+	}
+
 	#[test]
 	fn an_unknown_family_in_a_set_is_refused_by_name() {
 		let mut request = Request {
@@ -725,6 +803,84 @@ mod tests {
 		out.clear_setting(Family::Osd, "name").await.unwrap();
 		let families = collect(&out, &[]);
 		assert_eq!(families[0].verdict, None);
+	}
+
+	/// The engine's verdict is about the **carrier** it read back; it has nothing
+	/// to say about a family it has no SET command for, and it defaults to
+	/// writable. Printing that default would promise a `--set` this same command
+	/// refuses — so the read-only families are downgraded here, whatever the
+	/// engine passed in.
+	#[tokio::test]
+	async fn a_family_with_no_writer_is_reported_read_only_even_against_the_engine() {
+		let mut out = Sink::recording();
+		out.publish_setting(Family::Battery, "voltage", "3.7")
+			.await
+			.unwrap();
+		let familles = collect(&out, &[(Family::Battery, Verdict::Writable)]);
+		assert_eq!(familles[0].verdict.as_deref(), Some("read-only"));
+		// And it says why: `read-only` beside a perfectly healthy battery is
+		// otherwise ambiguous between this camera and this bridge.
+		let raison = familles[0]
+			.not_writable
+			.clone()
+			.expect("a read-only family owes a reason");
+		assert!(raison.contains("<BatteryInfo>"), "{raison}");
+		assert!(
+			familles[0].reason.is_none(),
+			"the camera refused nothing; `reason` must stay absent: {:?}",
+			familles[0].reason
+		);
+	}
+
+	/// The downgrade is one-way. A family that does have a writer keeps the
+	/// engine's answer, because that is where a real camera refusal — the
+	/// `<MdAlarm>` carrier standing in for `<MD>` — is visible, and overwriting
+	/// it with a blanket verdict would hide the finding.
+	#[tokio::test]
+	async fn a_family_with_a_writer_keeps_the_engines_verdict() {
+		let mut out = Sink::recording();
+		out.publish_setting(Family::Image, "bright", "130")
+			.await
+			.unwrap();
+		let familles = collect(&out, &[(Family::Image, Verdict::Writable)]);
+		assert_eq!(familles[0].verdict.as_deref(), Some("writable"));
+		assert!(
+			familles[0].reason.is_none(),
+			"a healthy writable family has no reason"
+		);
+
+		let mut out = Sink::recording();
+		out.publish_setting(Family::Motion, "enable", "1")
+			.await
+			.unwrap();
+		let familles = collect(&out, &[(Family::Motion, Verdict::NotWritable)]);
+		assert_eq!(familles[0].verdict.as_deref(), Some("read-only"));
+		assert!(
+			familles[0].reason.is_none(),
+			"the engine recorded no text here"
+		);
+	}
+
+	/// The two explanations are independent, so both survive: the camera refused
+	/// this block, *and* the bridge has no command for the family. Dropping
+	/// either would send the operator home with half the diagnosis.
+	#[tokio::test]
+	async fn a_camera_refusal_and_the_bridges_own_are_kept_apart() {
+		let mut out = Sink::recording();
+		out.publish_setting(Family::Mask, "enable", "1")
+			.await
+			.unwrap();
+		crate::settings::publish_reason(&mut out, Family::Mask, "the camera answered 500").await;
+		let familles = collect(&out, &[]);
+		assert_eq!(familles[0].verdict.as_deref(), Some("read-only"));
+		assert_eq!(
+			familles[0].reason.as_deref(),
+			Some("the camera answered 500")
+		);
+		assert!(
+			familles[0].not_writable.is_some(),
+			"the bridge's own limit is still true here"
+		);
 	}
 
 	/// A stored block outranks every other evidence; a transient miss must not

@@ -151,6 +151,57 @@ fn settings_out_of_range_value_exits_2_before_any_connection() {
 		.stderr(predicate::str::contains("image.bright=999"));
 }
 
+/// Five families are read for their state and have no SET path in this bridge at
+/// all. They must be refused **as read-only**, not as a bad value: telling the
+/// operator to go and check "the accepted leaves and ranges" on a family with no
+/// leaves to set sends them looking for something that does not exist.
+///
+/// Same bargain as the case above — exit 2 inside the budget of an
+/// unreachable-address refusal, so nothing woke the camera on the way to saying
+/// "this one I cannot write".
+#[test]
+fn settings_a_family_with_no_writer_says_read_only_and_exits_2() {
+	let tmp = unreachable_camera_config();
+	for family in ["mask", "sleep", "wifi", "battery", "ai"] {
+		Command::cargo_bin("bairelay")
+			.unwrap()
+			.args(["settings", "-c"])
+			.arg(tmp.path())
+			.arg("driveway")
+			.arg("--set")
+			.arg(format!("{family}.enable=on"))
+			.assert()
+			.code(2)
+			.stderr(
+				predicate::str::contains(format!("{family} is read-only"))
+					.and(predicate::str::contains("whatever its value"))
+					// The advice that would waste their evening must not appear.
+					.and(predicate::str::contains("accepted leaves").not()),
+			);
+	}
+}
+
+/// The other refusal still needs its own wording: on a family the bridge *can*
+/// write, the bounds are the actionable part, and a blanket "read-only" message
+/// there would be the same lie wearing the opposite face.
+#[test]
+fn settings_a_writable_family_keeps_the_bounds_advice() {
+	let tmp = unreachable_camera_config();
+	Command::cargo_bin("bairelay")
+		.unwrap()
+		.args(["settings", "-c"])
+		.arg(tmp.path())
+		.arg("driveway")
+		.arg("--set")
+		.arg("motion.sensitivity=999")
+		.assert()
+		.code(2)
+		.stderr(
+			predicate::str::contains("accepted leaves and ranges")
+				.and(predicate::str::contains("is read-only").not()),
+		);
+}
+
 #[test]
 fn settings_unknown_leaf_exits_2() {
 	let tmp = unreachable_camera_config();
