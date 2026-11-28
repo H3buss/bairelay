@@ -163,8 +163,15 @@ pub async fn dispatch_control(
 				// firmware that nods without changing anything would leave in
 				// Home Assistant a state nothing contradicts any more — and since the
 				// topic is retained, it would also survive the bridge's restart.
-				publish_pir_after_write(&*bc, mqtt, topic_prefix, cam_name, &cam.status_cache(), state)
-					.await;
+				publish_pir_after_write(
+					&*bc,
+					mqtt,
+					topic_prefix,
+					cam_name,
+					&cam.status_cache(),
+					state,
+				)
+				.await;
 			}
 			result
 		}
@@ -261,7 +268,11 @@ pub async fn dispatch_control(
 					let publisher = StatusPublisher::new(mqtt, topic_prefix, &camera_name);
 					let brut = timeout(
 						CMD_TIMEOUT,
-						crate::settings::apply_setting(&bc_cfg, &publisher, &setting),
+						crate::settings::apply_setting(
+							&bc_cfg,
+							&mut crate::settings::Sink::broker(&publisher),
+							&setting,
+						),
 					)
 					.await;
 					// The deadline is distinguished from the camera's answer: the
@@ -278,7 +289,11 @@ pub async fn dispatch_control(
 							cam.mark_family_read(family, true).await;
 							// And the family is fine: the reason for an earlier
 							// refusal has no business staying on the broker.
-							crate::settings::clear_reason(&publisher, family).await;
+							crate::settings::clear_reason(
+								&mut crate::settings::Sink::broker(&publisher),
+								family,
+							)
+							.await;
 						}
 						Err(e) => {
 							// The `FAIL` on the command topic is ephemeral:
@@ -289,7 +304,12 @@ pub async fn dispatch_control(
 							} else {
 								crate::settings::cause(e)
 							};
-							crate::settings::publish_reason(&publisher, family, &phrase).await;
+							crate::settings::publish_reason(
+								&mut crate::settings::Sink::broker(&publisher),
+								family,
+								&phrase,
+							)
+							.await;
 							// States already read are not erased: the camera
 							// did not say anything else. A family never re-read, on the other
 							// hand, does not become modifiable for all that.
@@ -310,7 +330,7 @@ pub async fn dispatch_control(
 					// no: it is the bridge. The FAIL is ephemeral, the sentence stays.
 					let publisher = StatusPublisher::new(mqtt, topic_prefix, &camera_name);
 					crate::settings::publish_reason(
-						&publisher,
+						&mut crate::settings::Sink::broker(&publisher),
 						family,
 						crate::settings::REASON_NO_SESSION,
 					)
@@ -337,7 +357,7 @@ pub async fn dispatch_control(
 			// an earlier read proved.
 			let publisher = StatusPublisher::new(mqtt, topic_prefix, &camera_name);
 			crate::settings::publish_reason(
-				&publisher,
+				&mut crate::settings::Sink::broker(&publisher),
 				family,
 				"value refused before reaching the camera: outside the protocol bounds",
 			)
@@ -394,7 +414,11 @@ pub async fn dispatch_control(
 							// before reading the vector, hence the `let`.
 							let interrompue = timeout(
 								SETTINGS_TIMEOUT,
-								crate::settings::sync_all(&bc_cfg, &publisher, &mut read),
+								crate::settings::sync_all(
+									&bc_cfg,
+									&mut crate::settings::Sink::broker(&publisher),
+									&mut read,
+								),
 							)
 							.await
 							.is_err();
@@ -586,7 +610,7 @@ async fn publish_pir_after_write(
 	}
 	// Sensitivity has its own leaf; `settings::publish_pir` carries the
 	// spelling rule (`sensiValue` on recent firmwares, `sensitivity` before).
-	crate::settings::publish_pir(&publisher, &reread).await;
+	crate::settings::publish_pir(&mut crate::settings::Sink::broker(&publisher), &reread).await;
 	if kept != demanded {
 		tracing::warn!(
 			camera = %cam_name,
@@ -614,16 +638,25 @@ async fn sync_one(
 	publ: &StatusPublisher<'_>,
 	family: Family,
 ) -> (Family, crate::settings::Verdict) {
-	match timeout(REREAD_TIMEOUT * 3, crate::settings::read_family(bc, publ, family)).await {
+	match timeout(
+		REREAD_TIMEOUT * 3,
+		crate::settings::read_family(bc, &mut crate::settings::Sink::broker(publ), family),
+	)
+	.await
+	{
 		Ok(read) => read,
 		Err(_) => {
 			tracing::warn!(
 				family = family.slug(),
 				"a settings family re-read timed out: states erased, reason published, family left modifiable"
 			);
-			crate::settings::clear_family(publ, family).await;
-			crate::settings::publish_reason_transient(publ, family, crate::settings::REASON_TIMEOUT)
-				.await;
+			crate::settings::clear_family(&mut crate::settings::Sink::broker(publ), family).await;
+			crate::settings::publish_reason_transient(
+				&mut crate::settings::Sink::broker(publ),
+				family,
+				crate::settings::REASON_TIMEOUT,
+			)
+			.await;
 			(family, crate::settings::Verdict::Transient)
 		}
 	}
@@ -2109,7 +2142,8 @@ mod tests {
 		assert_eq!(*fake.calls().pir_set.lock().unwrap(), vec![false]);
 		let rows = mock.published();
 		assert!(
-			rows.iter().any(|(t, p, _)| t == "bairelay/cam-pir-kept/control/pir" && p == b"OK"),
+			rows.iter()
+				.any(|(t, p, _)| t == "bairelay/cam-pir-kept/control/pir" && p == b"OK"),
 			"the write was acked: OK expected; observed: {rows:?}"
 		);
 		assert!(
@@ -2126,10 +2160,9 @@ mod tests {
 		);
 		// Sensitivity has its leaf, published from the same re-read.
 		assert!(
-			rows.iter().any(|(t, p, r)| t
-				== "bairelay/cam-pir-kept/status/pir/sensitivity"
-				&& p == b"4"
-				&& *r),
+			rows.iter().any(
+				|(t, p, r)| t == "bairelay/cam-pir-kept/status/pir/sensitivity" && p == b"4" && *r
+			),
 			"status/pir/sensitivity must come from the re-read; observed: {rows:?}"
 		);
 		// The cache follows the camera, not the command.
@@ -2167,7 +2200,8 @@ mod tests {
 
 		let rows = mock.published();
 		assert!(
-			rows.iter().any(|(t, p, _)| t == "bairelay/cam-pir-nord/control/pir" && p == b"OK"),
+			rows.iter()
+				.any(|(t, p, _)| t == "bairelay/cam-pir-nord/control/pir" && p == b"OK"),
 			"the command was acked, so OK; observed: {rows:?}"
 		);
 		assert!(
@@ -2235,20 +2269,19 @@ mod tests {
 		);
 		let rows = mock.published();
 		assert!(
-			rows.iter().any(|(t, p, r)| t == "bairelay/cam-audio/status/audio/volume"
-				&& p == b"42"
-				&& *r),
+			rows.iter()
+				.any(|(t, p, r)| t == "bairelay/cam-audio/status/audio/volume" && p == b"42" && *r),
 			"the re-read volume is published, retained; observed: {rows:?}"
 		);
 		assert!(
-			rows.iter().any(|(t, p, _)| t
-				== "bairelay/cam-audio/status/audio/visitor_volume"
-				&& p == b"7"),
+			rows.iter().any(
+				|(t, p, _)| t == "bairelay/cam-audio/status/audio/visitor_volume" && p == b"7"
+			),
 			"the neighbouring leaves of the same re-read are published too; observed: {rows:?}"
 		);
 		assert!(
-			rows.iter().any(|(t, p, _)| t == "bairelay/cam-audio/control/audio/volume"
-				&& p == b"OK"),
+			rows.iter()
+				.any(|(t, p, _)| t == "bairelay/cam-audio/control/audio/volume" && p == b"OK"),
 			"write acked: OK; observed: {rows:?}"
 		);
 	}
@@ -2286,8 +2319,9 @@ mod tests {
 
 		let rows = mock.published();
 		assert!(
-			rows.iter().any(|(t, p, _)| t == "bairelay/cam-audio-400/control/audio/volume"
-				&& p == b"FAIL"),
+			rows.iter().any(
+				|(t, p, _)| t == "bairelay/cam-audio-400/control/audio/volume" && p == b"FAIL"
+			),
 			"a camera 400 is a FAIL; observed: {rows:?}"
 		);
 		// No state published: the camera confirmed nothing, so nothing must
@@ -2310,12 +2344,18 @@ mod tests {
 			panic!("the refusal must be readable: no reason published; observed: {rows:?}");
 		};
 		let text = String::from_utf8_lossy(payload).to_string();
-		assert!(*retained, "the reason is retained, otherwise it disappears on reload");
+		assert!(
+			*retained,
+			"the reason is retained, otherwise it disappears on reload"
+		);
 		assert!(
 			text.contains("(code 400)"),
 			"the reason must say which refusal it is, not stay silent: {text:?}"
 		);
-		assert!(!text.contains('<'), "the reason carries no raw XML: {text:?}");
+		assert!(
+			!text.contains('<'),
+			"the reason carries no raw XML: {text:?}"
+		);
 	}
 
 	/// A value refused **before** the camera (out of range, forbidden text,
@@ -2348,8 +2388,8 @@ mod tests {
 
 		let rows = mock.published();
 		assert!(
-			rows.iter().any(|(t, p, _)| t == "bairelay/cam-refused/control/denoise/level"
-				&& p == b"FAIL"),
+			rows.iter()
+				.any(|(t, p, _)| t == "bairelay/cam-refused/control/denoise/level" && p == b"FAIL"),
 			"the refusal must be visible on the original topic; observed: {rows:?}"
 		);
 		let frames: Vec<_> = rows
@@ -2433,12 +2473,14 @@ mod tests {
 			);
 		}
 		assert!(
-			rows.iter().any(|(t, p, _)| t == "bairelay/cam-ntp/status/ntp/json"
-				&& p.windows(6).any(|w| w == b"server")),
+			rows.iter()
+				.any(|(t, p, _)| t == "bairelay/cam-ntp/status/ntp/json"
+					&& p.windows(6).any(|w| w == b"server")),
 			"the block's JSON goes out on status/ntp/json; observed: {rows:?}"
 		);
 		assert!(
-			rows.iter().any(|(t, p, _)| t == "bairelay/cam-ntp/query/settings/ntp" && p == b"OK"),
+			rows.iter()
+				.any(|(t, p, _)| t == "bairelay/cam-ntp/query/settings/ntp" && p == b"OK"),
 			"the request completes: OK; observed: {rows:?}"
 		);
 	}
@@ -2522,9 +2564,8 @@ mod tests {
 
 		let rows = mock.published();
 		assert!(
-			rows.iter().any(|(t, p, r)| t == "bairelay/cam-chime/status/chime/list"
-				&& p.is_empty()
-				&& *r),
+			rows.iter()
+				.any(|(t, p, r)| t == "bairelay/cam-chime/status/chime/list" && p.is_empty() && *r),
 			"refused = state erased, definitely not []; observed: {rows:?}"
 		);
 		assert!(
@@ -2635,25 +2676,29 @@ mod tests {
 			"the re-read value is published, retained — not the requested value; observed: {rows:?}"
 		);
 		assert!(
-			rows.iter().any(|(t, p, _)| t == "bairelay/cam-vol3/status/audio/volume"
-				&& p == b"10"),
+			rows.iter()
+				.any(|(t, p, _)| t == "bairelay/cam-vol3/status/audio/volume" && p == b"10"),
 			"the intercom volume keeps its own leaf, it is not overwritten; observed: {rows:?}"
 		);
 		assert!(
-			rows.iter().any(|(t, p, _)| t
-				== "bairelay/cam-vol3/control/audio/general_volume"
-				&& p == b"OK"),
+			rows.iter().any(
+				|(t, p, _)| t == "bairelay/cam-vol3/control/audio/general_volume" && p == b"OK"
+			),
 			"write acked: OK; observed: {rows:?}"
 		);
 		// An earlier refusal must not survive a successful write: the
 		// family is fine, its reason goes back to empty (and still retained, so
 		// that Home Assistant erases the old sentence).
-		let Some((_, cause, retained)) =
-			rows.iter().find(|(t, _, _)| t == "bairelay/cam-vol3/status/audio/reason")
+		let Some((_, cause, retained)) = rows
+			.iter()
+			.find(|(t, _, _)| t == "bairelay/cam-vol3/status/audio/reason")
 		else {
 			panic!("a successful write erases the reason too; observed: {rows:?}");
 		};
-		assert!(cause.is_empty(), "the family is fine, the reason must be empty");
+		assert!(
+			cause.is_empty(),
+			"the family is fine, the reason must be empty"
+		);
 		assert!(*retained, "a topic is erased by an empty retained payload");
 	}
 
@@ -2696,13 +2741,15 @@ mod tests {
 			"no tag, no write: FAIL; observed: {rows:?}"
 		);
 		assert!(
-			!rows.iter().any(|(t, _, _)| t
-				== "bairelay/cam-vol3-missing/status/audio/general_volume"),
+			!rows
+				.iter()
+				.any(|(t, _, _)| t == "bairelay/cam-vol3-missing/status/audio/general_volume"),
 			"one does not publish a value the camera did not print; observed: {rows:?}"
 		);
-		let Some((_, cause, _)) = rows.iter().find(|(t, _, _)| {
-			t == "bairelay/cam-vol3-missing/status/audio/reason"
-		}) else {
+		let Some((_, cause, _)) = rows
+			.iter()
+			.find(|(t, _, _)| t == "bairelay/cam-vol3-missing/status/audio/reason")
+		else {
 			panic!("a refusal must not be silent; observed: {rows:?}");
 		};
 		assert!(
@@ -2763,13 +2810,15 @@ mod tests {
 		let Some((_, payload, _)) = rows.iter().find(|(t, _, _)| t == ancien) else {
 			panic!("the switch discovers itself first as a binary_sensor; observed: {rows:?}");
 		};
-		let json: serde_json::Value =
-			serde_json::from_slice(payload).expect("a config is JSON");
+		let json: serde_json::Value = serde_json::from_slice(payload).expect("a config is JSON");
 		assert!(
 			json.get("command_topic").is_none(),
 			"no command may be promised before the first read: {json}"
 		);
-		assert!(!rows.iter().any(|(t, _, _)| t == new_topic), "the switch does not exist yet");
+		assert!(
+			!rows.iter().any(|(t, _, _)| t == new_topic),
+			"the switch does not exist yet"
+		);
 
 		// The operator asks for the family to be re-read: so it happens.
 		dispatch_control(
@@ -2798,11 +2847,9 @@ mod tests {
 			"the retraction must precede the new config: empty={empty} switch={switch}"
 		);
 		let (_, payload, _) = &rows[switch];
-		let json: serde_json::Value =
-			serde_json::from_slice(payload).expect("a config is JSON");
+		let json: serde_json::Value = serde_json::from_slice(payload).expect("a config is JSON");
 		assert_eq!(
-			json["command_topic"],
-			"bairelay/cam-read/control/ntp/enable",
+			json["command_topic"], "bairelay/cam-read/control/ntp/enable",
 			"the expected command carries the family and the leaf"
 		);
 		assert_eq!(
@@ -2868,7 +2915,8 @@ mod tests {
 		for (leaf, value) in [("enable", "on"), ("sensitivity", "3")] {
 			let topic = format!("bairelay/cam-md/status/motion/{leaf}");
 			assert!(
-				rows.iter().any(|(t, p, _)| t == &topic && p == value.as_bytes()),
+				rows.iter()
+					.any(|(t, p, _)| t == &topic && p == value.as_bytes()),
 				"the read did take place, the leaf is published: {topic}; observed: {rows:?}"
 			);
 		}
@@ -2876,9 +2924,7 @@ mod tests {
 			.iter()
 			.find(|(t, _, _)| t == "bairelay/cam-md/status/motion/reason")
 		else {
-			panic!(
-				"a family read but not rewritable must say so; observed: {rows:?}"
-			);
+			panic!("a family read but not rewritable must say so; observed: {rows:?}");
 		};
 		assert!(*retained, "the reason is retained");
 		// What closes this one is the topic it reads: `read-only` is the wording of two
@@ -2991,7 +3037,8 @@ mod tests {
 			"the read made the slider adjustable"
 		);
 		assert!(
-			rows.iter().any(|(t, p, r)| t == cause_topic && p.is_empty() && *r),
+			rows.iter()
+				.any(|(t, p, r)| t == cause_topic && p.is_empty() && *r),
 			"a successful read empties the reason; observed: {rows:?}"
 		);
 		// Marker: everything published from here on follows the re-read that
@@ -3010,13 +3057,15 @@ mod tests {
 				 observed: {burst:?}"
 			);
 		}
-		let Some((_, cause, retained)) =
-			rows.iter().rev().find(|(t, _, _)| t == cause_topic)
+		let Some((_, cause, retained)) = rows.iter().rev().find(|(t, _, _)| t == cause_topic)
 		else {
 			panic!("a refusal must not be silent; observed: {rows:?}");
 		};
 		let reason_text = String::from_utf8_lossy(cause).to_string();
-		assert!(reason_text.contains("400"), "the reason must quote the code received: {reason_text}");
+		assert!(
+			reason_text.contains("400"),
+			"the reason must quote the code received: {reason_text}"
+		);
 		assert!(
 			reason_text.contains("stays published as writable"),
 			"and announces the consequence first, before the technical detail: {reason_text}"
@@ -3027,7 +3076,9 @@ mod tests {
 		);
 		assert!(*retained, "a reason is published retained");
 		assert!(
-			burst.iter().any(|(t, p, _)| t == "bairelay/cam-400/status/image/bright" && p.is_empty()),
+			burst
+				.iter()
+				.any(|(t, p, _)| t == "bairelay/cam-400/status/image/bright" && p.is_empty()),
 			"values we could not re-read do not stay displayed as true: {burst:?}"
 		);
 	}
@@ -3064,8 +3115,10 @@ mod tests {
 		cam.publish_discovery().await.expect("first discovery");
 		let rows = mock.published();
 		assert!(
-			!rows.iter().any(|(t, _, _)| t
-				== "homeassistant/number/bairelay_cam-400-fresh_image_bright/config"),
+			!rows
+				.iter()
+				.any(|(t, _, _)| t
+					== "homeassistant/number/bairelay_cam-400-fresh_image_bright/config"),
 			"at startup nothing is promised: {rows:?}"
 		);
 
@@ -3093,13 +3146,18 @@ mod tests {
 			json["command_topic"], "bairelay/cam-400-fresh/control/image/bright",
 			"the family is published modifiable despite the read refusal"
 		);
-		let Some((_, cause, _)) =
-			rows.iter().rev().find(|(t, _, _)| t == "bairelay/cam-400-fresh/status/image/reason")
+		let Some((_, cause, _)) = rows
+			.iter()
+			.rev()
+			.find(|(t, _, _)| t == "bairelay/cam-400-fresh/status/image/reason")
 		else {
 			panic!("and the reason for the refusal shows next to it; observed: {rows:?}");
 		};
 		let reason_text = String::from_utf8_lossy(cause).to_string();
-		assert!(reason_text.contains("400") && reason_text.contains("writable"), "both together: {reason_text}");
+		assert!(
+			reason_text.contains("400") && reason_text.contains("writable"),
+			"both together: {reason_text}"
+		);
 	}
 
 	/// The limit of the correction: a refusal that is **not** a transient reason still
@@ -3153,14 +3211,22 @@ mod tests {
 				&rows[after..]
 			);
 		}
-		let Some((_, cause, _)) =
-			rows.iter().rev().find(|(t, _, _)| t == "bairelay/cam-500/status/image/reason")
+		let Some((_, cause, _)) = rows
+			.iter()
+			.rev()
+			.find(|(t, _, _)| t == "bairelay/cam-500/status/image/reason")
 		else {
 			panic!("the refusal stays told; observed: {rows:?}");
 		};
 		let reason_text = String::from_utf8_lossy(cause).to_string();
-		assert!(reason_text.contains("500"), "the reason quotes the code: {reason_text}");
-		assert!(reason_text.contains("not locked"), "and the undetermined verdict keeps its sentence: {reason_text}");
+		assert!(
+			reason_text.contains("500"),
+			"the reason quotes the code: {reason_text}"
+		);
+		assert!(
+			reason_text.contains("not locked"),
+			"and the undetermined verdict keeps its sentence: {reason_text}"
+		);
 	}
 
 	/// The rest of the same incident, at the place the field verified it: a re-read
@@ -3206,16 +3272,23 @@ mod tests {
 
 		let rows = mock.published();
 		assert!(
-			rows.iter().any(|(t, p, _)| t == "bairelay/cam-replay/status/image/bright"
-				&& p == b"128"),
+			rows.iter()
+				.any(|(t, p, _)| t == "bairelay/cam-replay/status/image/bright" && p == b"128"),
 			"the second attempt read, the re-read value is published; observed: {rows:?}"
 		);
-		let Some((_, cause, retained)) =
-			rows.iter().rev().find(|(t, _, _)| t == "bairelay/cam-replay/status/image/reason")
+		let Some((_, cause, retained)) = rows
+			.iter()
+			.rev()
+			.find(|(t, _, _)| t == "bairelay/cam-replay/status/image/reason")
 		else {
-			panic!("the family is fine, its reason must be written then emptied; observed: {rows:?}");
+			panic!(
+				"the family is fine, its reason must be written then emptied; observed: {rows:?}"
+			);
 		};
-		assert!(cause.is_empty(), "a successful re-read erases the reason: {cause:?}");
+		assert!(
+			cause.is_empty(),
+			"a successful re-read erases the reason: {cause:?}"
+		);
 		assert!(*retained, "a topic is erased by an empty retained payload");
 		assert!(
 			rows.iter().any(|(t, p, _)| t
@@ -3280,12 +3353,14 @@ mod tests {
 
 		let rows = mock.published();
 		assert!(
-			rows.iter().any(|(t, p, _)| t == "bairelay/cam-osd/status/osd/datetime_enable"
-				&& p == b"on"),
+			rows.iter()
+				.any(|(t, p, _)| t == "bairelay/cam-osd/status/osd/datetime_enable" && p == b"on"),
 			"the read did take place, the leaf read is published; observed: {rows:?}"
 		);
-		let Some((_, cause, _)) =
-			rows.iter().rev().find(|(t, _, _)| t == "bairelay/cam-osd/status/osd/reason")
+		let Some((_, cause, _)) = rows
+			.iter()
+			.rev()
+			.find(|(t, _, _)| t == "bairelay/cam-osd/status/osd/reason")
 		else {
 			panic!("a locked family says so; observed: {rows:?}");
 		};
@@ -3294,10 +3369,13 @@ mod tests {
 			reason_text.contains("OsdChannelName"),
 			"the reason must name the missing tag: {reason_text}"
 		);
-		assert!(reason_text.contains("read-only"), "and the family's status: {reason_text}");
-		for (topic, payload, _) in
-			rows.iter().filter(|(t, p, _)| t.starts_with("homeassistant/") && t.ends_with("/config") && !p.is_empty())
-		{
+		assert!(
+			reason_text.contains("read-only"),
+			"and the family's status: {reason_text}"
+		);
+		for (topic, payload, _) in rows.iter().filter(|(t, p, _)| {
+			t.starts_with("homeassistant/") && t.ends_with("/config") && !p.is_empty()
+		}) {
 			let json: serde_json::Value =
 				serde_json::from_slice(payload).expect("a config is JSON");
 			assert!(
@@ -3391,19 +3469,20 @@ mod tests {
 		);
 		let rows = mock.published();
 		assert!(
-			rows.iter().any(|(t, p, r)| t == "bairelay/cam-pir-int/status/pir/interval"
-				&& p == b"60"
-				&& *r),
+			rows.iter()
+				.any(
+					|(t, p, r)| t == "bairelay/cam-pir-int/status/pir/interval" && p == b"60" && *r
+				),
 			"it is the re-read interval that is published, retained; observed: {rows:?}"
 		);
 		assert!(
-			rows.iter().any(|(t, p, _)| t == "bairelay/cam-pir-int/status/pir/sensitivity"
-				&& p == b"21"),
+			rows.iter()
+				.any(|(t, p, _)| t == "bairelay/cam-pir-int/status/pir/sensitivity" && p == b"21"),
 			"sensitivity keeps its own leaf, it is not overwritten; observed: {rows:?}"
 		);
 		assert!(
-			rows.iter().any(|(t, p, _)| t == "bairelay/cam-pir-int/control/pir/interval"
-				&& p == b"OK"),
+			rows.iter()
+				.any(|(t, p, _)| t == "bairelay/cam-pir-int/control/pir/interval" && p == b"OK"),
 			"write acked: OK; observed: {rows:?}"
 		);
 		assert!(
@@ -3411,12 +3490,16 @@ mod tests {
 				&& String::from_utf8_lossy(p).contains("\"intervalSecMax\":60")),
 			"the bounds announced by the firmware are readable in the re-read JSON; observed: {rows:?}"
 		);
-		let Some((_, cause, retained)) =
-			rows.iter().find(|(t, _, _)| t == "bairelay/cam-pir-int/status/pir/reason")
+		let Some((_, cause, retained)) = rows
+			.iter()
+			.find(|(t, _, _)| t == "bairelay/cam-pir-int/status/pir/reason")
 		else {
 			panic!("a successful write erases the reason too; observed: {rows:?}");
 		};
-		assert!(cause.is_empty(), "the family is fine, the reason must be empty");
+		assert!(
+			cause.is_empty(),
+			"the family is fine, the reason must be empty"
+		);
 		assert!(*retained, "a topic is erased by an empty retained payload");
 	}
 
@@ -3464,8 +3547,10 @@ mod tests {
 
 		let rows = mock.published();
 		assert!(
-			rows.iter().any(|(t, p, _)| t == "bairelay/cam-pir-int-missing/control/pir/interval"
-				&& p == b"FAIL"),
+			rows.iter().any(
+				|(t, p, _)| t == "bairelay/cam-pir-int-missing/control/pir/interval"
+					&& p == b"FAIL"
+			),
 			"no tag, no write: FAIL; observed: {rows:?}"
 		);
 		assert!(
@@ -3481,8 +3566,11 @@ mod tests {
 			panic!("a refusal must not be silent; observed: {rows:?}");
 		};
 		let reason_text = String::from_utf8_lossy(cause).to_string();
-		assert!(reason_text.contains("tag, so this setting cannot be written")
-			&& reason_text.contains("interval"), "the reason must name the refusal: {reason_text}");
+		assert!(
+			reason_text.contains("tag, so this setting cannot be written")
+				&& reason_text.contains("interval"),
+			"the reason must name the refusal: {reason_text}"
+		);
 		// The tag named in the sentence, not just present somewhere in it: an assertion
 		// reading `interval` alone is satisfied by eleven different published sentences.
 		// The guillemets are the sanitiser's doing (crates/mqtt/src/status.rs maps `<`

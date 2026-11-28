@@ -376,6 +376,17 @@ Camera commands:
   siren          Trigger the siren once
   abilities      Dump the camera's abilityInfo XML + parsed permissions
   webhook        Read the camera's HTTP webhook configuration
+  settings       Read (or with --set, rewrite) any settings family
+  ir-led         Query or set the night-vision (IR) LEDs
+  time           Print the camera clock and time zone
+  link           Print how the camera is connected
+  support        Print the camera's hardware support block
+  streams        Print the encode tables (resolution, framerate, bitrate)
+  zoom           Print the PTZ zoom/focus position
+  email          Read (or rewrite) the camera's own SMTP mailer
+  light-schedule Print the floodlight schedule (read-only)
+  uid            Print the camera's Baichuan uid
+  ping           Ping the camera over the Baichuan protocol
 
 Other:
   check-config    Validate the config file and exit (no camera connection)
@@ -429,6 +440,34 @@ bairelay floodlight driveway off
 
 # Dump abilityInfo for `MissingAbility` debugging:
 bairelay abilities driveway --json
+
+# Read the settings families the bridge publishes, without a broker:
+bairelay settings driveway osd ntp           # two blocks, read only
+bairelay settings driveway all --json        # every family, with its verdict
+bairelay settings driveway --set image.bright=130 --set ntp.enable=on
+
+# Night-vision LEDs (auto follows the ambient light):
+bairelay ir-led driveway auto
+
+# What the camera holds, rather than what you told it to hold:
+bairelay time driveway                       # clock + zone; says "never set" if unset
+bairelay support driveway --json             # the whole <Support> hardware block
+bairelay streams driveway                    # encode tables + accepted values
+bairelay zoom driveway                       # PTZ position, in the camera's own units
+
+# The camera's own SMTP mailer (no broker, no cloud, straight from the firmware):
+bairelay email driveway                      # read; the password is never printed
+bairelay email driveway --server smtp.example.com --port 465 --ssl 1 \
+  --user alerts@example.com --password-stdin --to me@example.com
+bairelay email driveway --schedule on        # switch, keeping the day plan
+bairelay email driveway --test               # camera sends one message now
+
+# Floodlight plan (read-only: the firmware's entry list is not parsed by this build):
+bairelay light-schedule driveway
+
+# Identity and reachability, for scripting and for a sleeping camera:
+bairelay uid driveway                        # the Baichuan uid (what the cloud addresses)
+bairelay ping driveway                       # protocol round trip, in ms
 
 # Wake a sleeping battery camera for 5 minutes via MQTT:
 mosquitto_pub -h <broker> -u <user> -P <pw> \

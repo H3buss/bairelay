@@ -34,6 +34,17 @@ Camera commands:
   webhook        Read the camera's HTTP webhook configuration
   audio-settings Read (or with options, rewrite) the audioCfg volumes
   chime-settings Read (or with options, rewrite) the paired-chime settings
+  settings       Read (or with --set, rewrite) any settings family
+  ir-led         Query or set the night-vision (IR) LEDs
+  time           Print the camera clock and time zone
+  link           Print how the camera is connected
+  support        Print the camera's hardware support block
+  streams        Print the encode tables (resolution, framerate, bitrate)
+  zoom           Print the PTZ zoom/focus position
+  email          Read (or rewrite) the camera's own SMTP mailer
+  light-schedule Print the floodlight schedule (read-only)
+  uid            Print the camera's Baichuan uid
+  ping           Ping the camera over the Baichuan protocol
   talk-ability   Probe <TalkAbility> ungated; print the raw reply
   talk           Send a PCM file through the camera loudspeaker (one shot)
   audio-bridge   Bridge stdin PCM to the camera loudspeaker (go2rtc backchannel)
@@ -153,6 +164,101 @@ pub enum ServiceAction {
 	Port { port: u16 },
 	/// Set port and enable flag together.
 	Set { port: u16, enabled: OnOff },
+}
+
+/// What `email --schedule` accepts. Spelled after what the camera stores
+/// (`<EmailTask><enable>` plus its day blocks), not after the app's wording.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum EmailScheduleArg {
+	/// `enable = 1`, day windows left exactly as they are.
+	On,
+	/// `enable = 0`, day windows left exactly as they are.
+	Off,
+	/// `enable = 1` with every day 00-23 h. **Replaces** the day windows: the only
+	/// case where discarding the plan is what was asked for.
+	Always,
+}
+
+/// The `email` write options, flattened into [`Command::Email`]. Every field is
+/// an override; `None` means "leave the camera's text alone", which is what keeps
+/// a read-only pass read-only.
+#[derive(Debug, Clone, clap::Args)]
+pub struct EmailFlags {
+	/// smtpServer — the SMTP host the camera should use.
+	#[arg(long = "server", value_name = "HOST")]
+	pub server: Option<String>,
+	/// smtpPort — as the camera prints it (465 with SSL, 25/587 without, by
+	/// convention; the firmware stores any number).
+	#[arg(long = "port", value_name = "N")]
+	pub port: Option<u16>,
+	/// userName — the SMTP login.
+	#[arg(long = "user", value_name = "LOGIN")]
+	pub user: Option<String>,
+	/// password — the SMTP credential, given on the command line. Visible to `ps`.
+	/// and shell history: prefer `--password-stdin` on a shared machine.
+	#[arg(long = "password", value_name = "SECRET")]
+	pub password: Option<String>,
+	/// Read the SMTP credential from stdin instead of argv — a prompt without echo
+	/// on a terminal, one line when piped. Reads nothing (and stores nothing) if
+	/// stdin is closed with no input.
+	#[arg(long = "password-stdin")]
+	pub password_stdin: bool,
+	/// One recipient, repeatable. The list **replaces** `address1..3` as a set, so
+	/// passing one address empties the other two slots. At most three.
+	#[arg(long = "to", value_name = "ADDRESS")]
+	pub to: Vec<String>,
+	/// Empty all three recipient slots while leaving the server, login and schedule
+	/// alone: "stop mailing" without losing the configuration. A separate flag rather
+	/// than a magic `--to` value, because an absent repeatable flag cannot tell "no
+	/// change" from "clear". Mutually exclusive with `--to`.
+	#[arg(long = "clear-recipients")]
+	pub clear_recipients: bool,
+	/// sendNickname — the name the camera puts on the mail.
+	#[arg(long = "nickname", value_name = "TEXT")]
+	pub nickname: Option<String>,
+	/// attachment — whether a clip goes with the mail (0 or 1).
+	#[arg(long = "attachment", value_name = "0|1")]
+	pub attachment: Option<u8>,
+	/// attachmentType — the camera's own word for what to attach. Refused if this
+	/// camera's block has no `<attachmentType>` tag, rather than invented.
+	#[arg(long = "attachment-type", value_name = "WORD")]
+	pub attachment_type: Option<String>,
+	/// textType — meaning undocumented; printed by a read, echoed back as asked.
+	#[arg(long = "text-type", value_name = "WORD")]
+	pub text_type: Option<String>,
+	/// ssl — implicit TLS on the SMTP port (0 or 1).
+	#[arg(long = "ssl", value_name = "0|1")]
+	pub ssl: Option<u8>,
+	/// interval — the camera's own spacing number. Unit undocumented, so it is
+	/// written as given and never converted.
+	#[arg(long = "interval", value_name = "N")]
+	pub interval: Option<u32>,
+	/// <EmailTask><enable> — the schedule switch. Omitting it writes the schedule
+	/// not at all, which is the safe default on a camera with windows configured.
+	#[arg(long = "schedule", value_name = "on|off|always")]
+	#[arg(value_enum)]
+	pub schedule: Option<EmailScheduleArg>,
+	/// Ask the camera to send one mail now (cmd 141) — after any write, so it
+	/// reflects what was just stored. A 200 here means the camera accepted the job,
+	/// not that a message arrived: only the recipient's inbox settles that.
+	#[arg(long = "test")]
+	pub test: bool,
+	/// Let the camera's advertised abilities veto the command before it is sent. Off
+	/// by default: this family under-reports, so the answer to cmd 42 is the only
+	/// proof of support that counts.
+	#[arg(long = "gate")]
+	pub gate: bool,
+}
+
+/// Night-vision LED state used by `ir-led`. Three values because the firmware's
+/// `<LedState><state>` has three: `auto` is what a camera in the field normally
+/// runs, and losing it would make `ir-led off` look like the only way to keep the
+/// IR dark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum IrLedState {
+	Auto,
+	On,
+	Off,
 }
 
 /// On / off literal used by `services set` and future toggles.
@@ -371,6 +477,133 @@ pub enum Command {
 		ring: bool,
 	},
 
+	/// Read the camera's settings families — the same blocks Home Assistant is
+	/// given — and, with `--set`, change one tag of them.
+	///
+	/// This is the bridge's own settings engine on the command line: it reads each
+	/// block, patches only the tags you named, sends the **whole** block back, and
+	/// reads it again, so what it prints is what the camera kept and not what you
+	/// asked for. A write to a tag the camera never printed is refused rather than
+	/// invented, and a family the camera refuses is reported refused — with the
+	/// same four verdicts the MQTT bridge publishes (`writable`, `read-only`,
+	/// `transient`, `unknown`), because they carry different obligations: retrying
+	/// a `transient` is worth it, retrying a `read-only` is not.
+	///
+	/// Writes are validated against the protocol's bounds **before the camera is
+	/// woken**, using the same validator the MQTT control topic uses, so the
+	/// command line and Home Assistant cannot disagree about a legal value. A bad
+	/// family, leaf or value therefore costs no radio command at all.
+	///
+	/// Every family is a radio command and every radio command is a wake-up on a
+	/// battery camera; the report ends with how many commands the pass cost. `all`
+	/// reads every family, and the chime family alone is five commands.
+	Settings {
+		#[command(flatten)]
+		common: OneShotArgs,
+		/// Families to read: audio, denoise, image, osd, motion, pir, ntp, dst,
+		/// autoreboot, general, chime, mask, sleep, wifi, battery, ai — or `all`.
+		/// With only `--set` and no family named, the written families are still
+		/// read back, so you always see the result.
+		families: Vec<String>,
+		/// Change one tag: `--set <family>.<leaf>=<value>`, e.g.
+		/// `--set image.bright=130` or `--set ntp.enable=on`. Repeatable; a leaf
+		/// may be written once. The accepted leaves and ranges are the ones
+		/// `control/<family>/<leaf>` documents on the MQTT side.
+		#[arg(long = "set", value_name = "FAMILY.LEAF=VALUE")]
+		set: Vec<String>,
+	},
+
+	/// Read the night-vision (IR) LEDs, or set them. Three states, not two: the
+	/// firmware's `auto` follows the ambient light, `on` forces the IR lit and
+	/// `off` keeps it dark. This is the `<LedState><state>` tag — the light you see
+	/// on the housing is the separate `status-light` command.
+	#[command(name = "ir-led")]
+	IrLed {
+		#[command(flatten)]
+		common: OneShotArgs,
+		/// Omit to read; pass auto/on/off to change.
+		#[arg(value_enum)]
+		state: Option<IrLedState>,
+	},
+
+	/// Print the camera's clock and time zone as the camera holds them — the
+	/// reading `set-time` never gives you. A date before 2019 means the clock was
+	/// never set: firmware boots to a factory date, and this says so instead of
+	/// printing it as a real time.
+	#[command(name = "time")]
+	Time(OneShotArgs),
+
+	/// How the camera is connected, as its `<LinkType>` reply printed it (`LAN`, a
+	/// Wi-Fi name, …). Useful when a battery camera keeps sleeping on a weak link.
+	#[command(name = "link")]
+	Link(OneShotArgs),
+
+	/// What the camera says it has: the `<Support>` block — disk, channels, PTZ
+	/// mode, email, recording, talk and some forty other hardware flags. Printed
+	/// whole as JSON rather than summarised, because the flag you need is the one
+	/// nobody thought to name.
+	#[command(name = "support")]
+	Support(OneShotArgs),
+
+	/// The encode tables: each stream's resolution, framerate and bitrate, plus
+	/// the tables of values the firmware will accept. Read-only; check it before
+	/// asking for a resolution the model does not offer.
+	Streams(OneShotArgs),
+
+	/// Print the PTZ optical position — where zoom and focus stand between their
+	/// bounds — as the camera's own positions, not a percentage. Read companion to
+	/// `ptz zoom`.
+	#[command(name = "zoom")]
+	Zoom(OneShotArgs),
+
+	/// Read (or, with options, rewrite) the camera's own SMTP mailer: `<Email>`
+	/// (cmd 42 / 43) and its sending schedule `<EmailTask>` (cmd 217 / 216).
+	///
+	/// The reference client has nothing like this: its `notify push` is the cloud
+	/// push to a phone, a different command on a different path. This is the
+	/// firmware's own mailer, which on this family is configured nowhere else.
+	///
+	/// The SMTP password is never printed: a read reports whether the reply carried
+	/// one. Note what that implies for a write — rewriting the block sends back the
+	/// password the read returned, and firmware that keeps the credential out of its
+	/// replies will have it cleared by a rewrite that never saw it. `--password`
+	/// sets it; a write with no password over a passwordless read says so in the
+	/// report.
+	///
+	/// As with `audio-settings`, a write reads the block, patches only the named
+	/// tags and sends the **whole** block back; a tag the camera did not print is
+	/// never invented. The schedule switch is patched the same way — the day windows
+	/// are sent back as read, because the alternative (the core's `email_on` /
+	/// `email_off`) sends the block with no `<ScheduleList>` at all and loses them.
+	/// Only `--schedule always` replaces the plan, since there that is the request.
+	Email {
+		#[command(flatten)]
+		common: OneShotArgs,
+		#[command(flatten)]
+		flags: EmailFlags,
+	},
+
+	/// Print the floodlight **schedule** (`<FloodlightTask>`, cmd 438) — the plan
+	/// behind `floodlight`, which is only the manual 30-second hold. Read-only: the
+	/// per-day entries of `<FloodlightScheduleList>` are not parsed by the core, so
+	/// a write could only send the block's header and would drop the plan.
+	#[command(name = "light-schedule")]
+	LightSchedule(OneShotArgs),
+
+	/// Print the camera's Baichuan `<Uid>` (cmd 114) — the address the relay network
+	/// routes to. `version` prints model, firmware and serial instead, which is a
+	/// different question: the uid is what a cloud-scoped config needs, and what
+	/// `check-config` warns about carrying past the local network. Logs print only
+	/// its tail; this command exists to be asked for the whole thing.
+	Uid(OneShotArgs),
+
+	/// Ping the camera over the Baichuan protocol (cmd 93) and time the reply. This
+	/// asks whether *this session* is alive — connection up, login held, camera
+	/// answering protocol commands — which is not the question a connectivity probe
+	/// answers. On a battery camera it is also how to learn whether the radio is
+	/// asleep, without reading or writing anything.
+	Ping(OneShotArgs),
+
 	/// Ask the camera for its `<TalkAbility>` element (msg id 10) and print
 	/// the answer verbatim, **bypassing** the `two_way_audio` ability gate
 	/// that `talk_ability()` applies. Read-only: only the capability read is
@@ -479,7 +712,6 @@ pub enum Command {
 		#[arg(long = "bench", value_name = "N")]
 		bench: Option<usize>,
 	},
-
 
 	/// Query or set the PIR sensor.
 	Pir {
@@ -594,6 +826,17 @@ impl Cli {
 			| Command::Webhook(_)
 			| Command::AudioSettings { .. }
 			| Command::ChimeSettings { .. }
+			| Command::Settings { .. }
+			| Command::IrLed { .. }
+			| Command::Time(_)
+			| Command::Link(_)
+			| Command::Support(_)
+			| Command::Streams(_)
+			| Command::Zoom(_)
+			| Command::Email { .. }
+			| Command::LightSchedule(_)
+			| Command::Uid(_)
+			| Command::Ping(_)
 			| Command::TalkAbility(_)
 			| Command::Talk { .. }
 			| Command::AudioBridge { .. }
@@ -665,10 +908,21 @@ impl Cli {
 			| Command::Siren(a)
 			| Command::Abilities(a)
 			| Command::Webhook(a)
+			| Command::Time(a)
+			| Command::Link(a)
+			| Command::Support(a)
+			| Command::Streams(a)
+			| Command::Zoom(a)
+			| Command::LightSchedule(a)
+			| Command::Uid(a)
+			| Command::Ping(a)
 			| Command::TalkAbility(a) => Some(&a.camera),
+			Command::Email { common, .. } => Some(&common.camera),
 			Command::Snapshot { common, .. }
 			| Command::AudioSettings { common, .. }
 			| Command::ChimeSettings { common, .. }
+			| Command::Settings { common, .. }
+			| Command::IrLed { common, .. }
 			| Command::Talk { common, .. }
 			| Command::AudioBridge { common, .. }
 			| Command::Floodlight { common, .. }
@@ -948,12 +1202,7 @@ mod tests {
 	#[test]
 	fn parse_talk_and_audio_bridge() {
 		let cli = Cli::try_parse_from([
-			"bairelay",
-			"talk",
-			"doorbell",
-			"--file",
-			"test.wav",
-			"--raw",
+			"bairelay", "talk", "doorbell", "--file", "test.wav", "--raw",
 		])
 		.unwrap();
 		let Command::Talk {
@@ -968,7 +1217,10 @@ mod tests {
 		assert_eq!(common.camera, "doorbell");
 		assert_eq!(*file, PathBuf::from("test.wav"));
 		assert!(*raw);
-		assert_eq!(header, "sample", "the default header is the measured wire layout");
+		assert_eq!(
+			header, "sample",
+			"the default header is the measured wire layout"
+		);
 		assert!(cli.is_oneshot());
 		assert_eq!(cli.camera_name(), Some("doorbell"));
 		assert!(cli.dump_bcmedia_path().is_none());
@@ -1026,8 +1278,7 @@ mod tests {
 		);
 
 		let cli =
-			Cli::try_parse_from(["bairelay", "audio-bridge", "doorbell", "--idle", "0.5"])
-				.unwrap();
+			Cli::try_parse_from(["bairelay", "audio-bridge", "doorbell", "--idle", "0.5"]).unwrap();
 		let Command::AudioBridge { idle, .. } = &cli.command else {
 			panic!("wrong variant")
 		};
@@ -1330,7 +1581,10 @@ mod tests {
 		assert_eq!(led, &None);
 		assert_eq!(melody, &None);
 		assert_eq!(silent, &None);
-		assert!(!*ring, "a command that makes noise must never be the default");
+		assert!(
+			!*ring,
+			"a command that makes noise must never be the default"
+		);
 		assert!(cli.is_oneshot());
 		assert_eq!(cli.camera_name(), Some("Doorbell"));
 		assert!(cli.dump_bcmedia_path().is_none());
@@ -1417,6 +1671,17 @@ mod tests {
 			"webhook",
 			"audio-settings",
 			"chime-settings",
+			"settings",
+			"ir-led",
+			"time",
+			"link",
+			"support",
+			"streams",
+			"zoom",
+			"email",
+			"light-schedule",
+			"uid",
+			"ping",
 			"talk-ability",
 			"talk",
 			"audio-bridge",

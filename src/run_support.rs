@@ -21,7 +21,8 @@ use crate::oneshot::dispatch::{dispatch_oneshot, find_camera_config, snapshot_js
 use crate::oneshot::errors::ConfigError;
 use crate::oneshot::output::{format_failure, format_success, Mode, Outcome};
 use crate::oneshot::{
-	audio_bridge, audio_settings, chime_settings, runner, snapshot, talk, talk_capability,
+	audio_bridge, audio_settings, chime_settings, email_cmd, light_schedule_cmd, ping_cmd, runner,
+	settings_cmd, snapshot, streams_cmd, talk, talk_capability, time_cmd, uid_cmd, zoom_cmd,
 };
 
 /// Pick the one-shot output mode from the CLI flag. Extracted so the
@@ -479,6 +480,119 @@ pub async fn run_oneshot_to<W1: std::io::Write, W2: std::io::Write>(
 			})
 			.await;
 		}
+		// `settings` drives the bridge's own read-modify-write engine, which is
+		// written against the concrete `BcCamera` (the settings reads and writes
+		// are pointedly not on `CameraDriver` — see `crate::settings`). Every
+		// argument check runs before the connection: an unknown family, an unknown
+		// leaf or a value outside the protocol bounds is a typo about the
+		// operator's own command line, and on a battery camera a typo must not cost
+		// a wake-up. The op deadline then scales with the pass: `all` is some
+		// fifteen blocks, each waiting on a sleeping radio, and cutting that tour
+		// off at the 30 s request/response default would report "timeout" for
+		// families the camera had already answered.
+		if let Command::Settings { families, set, .. } = &cli.command {
+			let mut request = settings_cmd::Request {
+				reads: settings_cmd::parse_families(families)?,
+				writes: set
+					.iter()
+					.map(|spec| settings_cmd::parse_set(spec))
+					.collect::<Result<_>>()?,
+			};
+			// Refuses an unknown family/leaf/value, and a leaf written twice.
+			request.check()?;
+			if request.is_empty() {
+				return Err(crate::oneshot::errors::UsageError::new(format!(
+					"nothing to do: name at least one family to read \
+						(for example `bairelay settings <camera> image`) or pass --set \
+						(for example --set image.bright=130). Families: {}",
+					settings_cmd::family_list()
+				))
+				.into());
+			}
+			let budget = request.op_timeout();
+			tracing::debug!(
+				commands = request.radio_cost(),
+				deadline = ?budget,
+				"settings pass: radio commands the engine will send"
+			);
+			return runner::run_with_op_timeout(&cam_cfg, cancel, budget, move |cam| {
+				async move { settings_cmd::run(cam, request).await }.boxed()
+			})
+			.await;
+		}
+		// Three more concrete-camera reads: the clock (`get_general`), the optical
+		// position (`get_zoom`) and the encode tables (`get_stream_info`). None of
+		// the three is on the trait, so all three are intercepted here, and none
+		// takes an argument to validate — a single read each, the default deadline
+		// is right.
+		if matches!(cli.command, Command::Time(_)) {
+			return runner::run(&cam_cfg, cancel, move |cam| {
+				async move { time_cmd::run(cam).await }.boxed()
+			})
+			.await;
+		}
+		if matches!(cli.command, Command::Zoom(_)) {
+			return runner::run(&cam_cfg, cancel, move |cam| {
+				async move { zoom_cmd::run(cam).await }.boxed()
+			})
+			.await;
+		}
+		if matches!(cli.command, Command::Streams(_)) {
+			return runner::run(&cam_cfg, cancel, move |cam| {
+				async move { streams_cmd::run(cam).await }.boxed()
+			})
+			.await;
+		}
+		// `email` reads and rewrites `<Email>` / `<EmailTask>`, both of which live on
+		// the concrete session. The edit is built — and a credential prompted for —
+		// *before* the connection: a prompt answered after the camera has been woken
+		// is a prompt answered against an open wake window, and the argument checks in
+		// `Edit::check` must cost nothing on a battery camera. The deadline is the
+		// edit's own, because a `--test` send is the camera doing an SMTP handshake
+		// over its radio and cannot be held to a request/response default.
+		if let Command::Email { flags, .. } = &cli.command {
+			let edit = crate::cli_convert::email_edit(flags)?;
+			// Checked here rather than only inside `run` so a bad address, a fourth
+			// recipient or a 2 in a switch exits before any radio work at all.
+			edit.check()?;
+			let budget = edit.op_timeout();
+			tracing::debug!(
+				commands = edit.radio_cost(),
+				deadline = ?budget,
+				write = !edit.is_read_only(),
+				test = edit.test,
+				"email pass: radio commands the mailer edit will send"
+			);
+			return runner::run_with_op_timeout(&cam_cfg, cancel, budget, move |cam| {
+				async move { email_cmd::run(cam, edit).await }.boxed()
+			})
+			.await;
+		}
+		// The floodlight plan (`get_floodlight_tasks`), the uid (`get_uid`) and the
+		// protocol ping (`ping`) are three more concrete-session reads. None takes an
+		// argument to validate; only the ping needs a deadline of its own, because its
+		// whole point is to time a camera that may be mid-wake-up.
+		if matches!(cli.command, Command::LightSchedule(_)) {
+			return runner::run(&cam_cfg, cancel, move |cam| {
+				async move { light_schedule_cmd::run(cam).await }.boxed()
+			})
+			.await;
+		}
+		if matches!(cli.command, Command::Uid(_)) {
+			return runner::run(&cam_cfg, cancel, move |cam| {
+				async move { uid_cmd::run(cam).await }.boxed()
+			})
+			.await;
+		}
+		if matches!(cli.command, Command::Ping(_)) {
+			return runner::run_with_op_timeout(
+				&cam_cfg,
+				cancel,
+				ping_cmd::op_timeout(),
+				move |cam| async move { ping_cmd::run(cam).await }.boxed(),
+			)
+			.await;
+		}
 		// `talk-ability` is the second command that needs the concrete
 		// `BcCamera`: the ungated TalkAbility probe lives on `BcCamera` and
 		// pointedly not on the `CameraDriver` trait, so it cannot cross the
@@ -495,7 +609,10 @@ pub async fn run_oneshot_to<W1: std::io::Write, W2: std::io::Write>(
 		// `CameraDriver`), so they take this route too. Both need a longer
 		// op deadline than the request/response default: a talk transmission
 		// paces itself at wall-clock speed.
-		if let Command::Talk { file, raw, header, .. } = &cli.command {
+		if let Command::Talk {
+			file, raw, header, ..
+		} = &cli.command
+		{
 			let path = file.clone();
 			// The header convention is the one wire-format knob the operator
 			// can choose, and a bad value is an argument error: refuse it here,
@@ -519,7 +636,8 @@ pub async fn run_oneshot_to<W1: std::io::Write, W2: std::io::Write>(
 			input,
 			gain,
 			..
-		} = &cli.command {
+		} = &cli.command
+		{
 			if !idle.is_finite() || *idle <= 0.0 {
 				return Err(crate::oneshot::errors::UsageError::new(format!(
 					"--idle must be a positive number of seconds, got {idle}"
@@ -549,11 +667,15 @@ pub async fn run_oneshot_to<W1: std::io::Write, W2: std::io::Write>(
 				&cam_cfg,
 				cancel,
 				audio_bridge::op_timeout(),
-				move |cam, cancel| async move {
-					audio_bridge::run(cam, channel_id, idle, convention, input_fmt, gain, cancel)
+				move |cam, cancel| {
+					async move {
+						audio_bridge::run(
+							cam, channel_id, idle, convention, input_fmt, gain, cancel,
+						)
 						.await
-				}
-				.boxed(),
+					}
+					.boxed()
+				},
 			)
 			.await;
 		}
@@ -877,8 +999,12 @@ cameras = []
 	// `run_oneshot` here would emit the JSON payload to the real
 	// process stdout, polluting the test runner — no test here.
 
-	#[tokio::test]
-	async fn run_oneshot_missing_config_file_returns_config_exit() {
+	#[test]
+	fn run_oneshot_missing_config_file_returns_config_exit() {
+		on_worker(|| Box::pin(run_oneshot_missing_config_file_returns_config_exit_body()))
+	}
+
+	async fn run_oneshot_missing_config_file_returns_config_exit_body() {
 		// Fails at the `read_to_string` stage → ConfigError → classified.
 		let cli = cli_from(&[
 			"bairelay",
@@ -919,8 +1045,12 @@ cameras = []
 		assert_eq!(code, classify::EXIT_CONFIG);
 	}
 
-	#[tokio::test]
-	async fn run_oneshot_unknown_camera_returns_nonzero() {
+	#[test]
+	fn run_oneshot_unknown_camera_returns_nonzero() {
+		on_worker(|| Box::pin(run_oneshot_unknown_camera_returns_nonzero_body()))
+	}
+
+	async fn run_oneshot_unknown_camera_returns_nonzero_body() {
 		// Valid config with zero cameras → find_camera_config fails.
 		let f = tempfile::NamedTempFile::new().unwrap();
 		let toml = r#"
@@ -1356,7 +1486,11 @@ on_motion = true
 			let mut output = Vec::new();
 			let mut erreurs = Vec::new();
 			let code = code_for_output(Mode::Json, Ok(outcome), &mut output, &mut erreurs);
-			assert_eq!(code, classify::EXIT_OK, "{nom} succeeded: the code must be 0");
+			assert_eq!(
+				code,
+				classify::EXIT_OK,
+				"{nom} succeeded: the code must be 0"
+			);
 			assert!(erreurs.is_empty(), "{nom} must write nothing to stderr");
 			let lu: serde_json::Value = serde_json::from_slice(&output)
 				.unwrap_or_else(|e| panic!("{nom} doit rendre du JSON lisible : {e}"));
@@ -1383,12 +1517,18 @@ on_motion = true
 			&mut erreurs,
 		);
 		let lu: serde_json::Value = serde_json::from_slice(&output).expect("json");
-		assert_eq!(lu["block"]["volume"], "100", "<volume> is the master volume");
+		assert_eq!(
+			lu["block"]["volume"], "100",
+			"<volume> is the master volume"
+		);
 		assert_eq!(
 			lu["block"]["talk_and_reply_volume"], "90",
 			"<talkAndReplyVolume> is the intercom volume"
 		);
-		assert_eq!(lu["block"]["visitor_volume"], "38", "<visitorVolume> is what the visitor hears");
+		assert_eq!(
+			lu["block"]["visitor_volume"], "38",
+			"<visitorVolume> is what the visitor hears"
+		);
 	}
 
 	/// A successful talk run exits **0** — the invariant is decided in
@@ -1429,11 +1569,19 @@ on_motion = true
 			let mut stdout = Vec::new();
 			let mut stderr = Vec::new();
 			let code = code_for_output(Mode::Json, Ok(outcome), &mut stdout, &mut stderr);
-			assert_eq!(code, classify::EXIT_OK, "{name} succeeded: the code must be 0");
+			assert_eq!(
+				code,
+				classify::EXIT_OK,
+				"{name} succeeded: the code must be 0"
+			);
 			assert!(stderr.is_empty(), "{name} must write nothing to stderr");
 			let parsed: serde_json::Value = serde_json::from_slice(&stdout)
 				.unwrap_or_else(|e| panic!("{name} must emit readable JSON: {e}"));
-			assert_eq!(parsed["ok"], serde_json::Value::Bool(true), "{name}: {parsed}");
+			assert_eq!(
+				parsed["ok"],
+				serde_json::Value::Bool(true),
+				"{name}: {parsed}"
+			);
 		}
 	}
 

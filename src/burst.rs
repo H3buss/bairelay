@@ -311,7 +311,10 @@ impl BurstGuard {
 	/// and puts the counter back to zero — a family that comes back is not a
 	/// dead family.
 	pub(crate) fn note_family_refused(&self, family: Family) -> usize {
-		let mut refused = self.refus_familles.lock().unwrap_or_else(|p| p.into_inner());
+		let mut refused = self
+			.refus_familles
+			.lock()
+			.unwrap_or_else(|p| p.into_inner());
 		let compteur = refused.entry(family).or_insert(0);
 		*compteur += 1;
 		*compteur
@@ -321,7 +324,10 @@ impl BurstGuard {
 	/// in place at `0` (one key per family, fifteen at most) rather than
 	/// unbalancing the table at every burst.
 	pub(crate) fn note_family_read(&self, family: Family) {
-		let mut refused = self.refus_familles.lock().unwrap_or_else(|p| p.into_inner());
+		let mut refused = self
+			.refus_familles
+			.lock()
+			.unwrap_or_else(|p| p.into_inner());
 		refused.insert(family, 0);
 	}
 
@@ -428,10 +434,17 @@ fn rank(family: Family) -> u8 {
 /// It is also what makes the bound **high** in the strict sense:
 /// [`BurstPlan::commands`] never exceeds `budget`.
 pub(crate) fn build_plan(families: &[Family], budget: usize) -> BurstPlan {
-	let mut paid: Vec<(u8, usize, Family)> =
-		families.iter().copied().map(|f| (rank(f), cost(f), f)).collect();
+	let mut paid: Vec<(u8, usize, Family)> = families
+		.iter()
+		.copied()
+		.map(|f| (rank(f), cost(f), f))
+		.collect();
 	paid.sort_by_key(|(rank, cost, _)| (*rank, *cost));
-	let mut plan = BurstPlan { families: Vec::new(), commands: 0, skipped: 0 };
+	let mut plan = BurstPlan {
+		families: Vec::new(),
+		commands: 0,
+		skipped: 0,
+	};
 	for (_, cost, family) in paid {
 		if plan.commands + cost > budget {
 			plan.skipped += 1;
@@ -603,7 +616,16 @@ async fn task(handle: Arc<CameraHandle>, reason: Wake) {
 		passageres = read.iter().filter(|(_, v)| *v == Verdict::Transient).count(),
 		"wake burst finished: session returned"
 	);
-	publish_now(&mqtt, &prefix, handle.name(), reason, stop, commands, read.len()).await;
+	publish_now(
+		&mqtt,
+		&prefix,
+		handle.name(),
+		reason,
+		stop,
+		commands,
+		read.len(),
+	)
+	.await;
 	// `_lock` and `_end` are released here: the camera can fall asleep again.
 }
 
@@ -641,7 +663,8 @@ async fn burst(
 			handle.status_cache().set_battery_level(niveau);
 		}
 		guard.note_battery(issu.is_ok());
-		let (family, verdict) = settings::battery_read(publ, &issu).await;
+		let (family, verdict) =
+			settings::battery_read(&mut settings::Sink::broker(publ), &issu).await;
 		read.push((family, verdict));
 		*commands += 1;
 		// A `400` on frame 253 must not switch the tour off either:
@@ -678,7 +701,7 @@ async fn burst(
 		if handle.cancel_token().is_cancelled() {
 			return Stop::Cancelled;
 		}
-		let (family, verdict) = read_family(bc, publ, family).await;
+		let (family, verdict) = read_family(bc, &mut settings::Sink::broker(publ), family).await;
 		read.push((family, verdict));
 		match verdict {
 			// The camera said no: it is therefore alive and it answers. This
@@ -881,7 +904,10 @@ mod tests {
 		let first = trigger(Arc::clone(&handle), Wake::Press).expect("the first burst starts");
 		// The second wake of the same wake: the webhook alarm that follows the press.
 		let second = trigger(Arc::clone(&handle), Wake::Motion);
-		assert!(second.is_none(), "a second wake inside the window pays no burst");
+		assert!(
+			second.is_none(),
+			"a second wake inside the window pays no burst"
+		);
 		first.await.expect("the burst did not panic");
 
 		assert_eq!(
@@ -928,8 +954,15 @@ mod tests {
 
 		// Time to let even one task leave: nothing leaves.
 		tokio::time::sleep(Duration::from_millis(50)).await;
-		assert!(trace.lock().unwrap().is_empty(), "no wake, no camera command");
-		assert_eq!(handle.wake_lock().count(), 0, "without a burst, nothing holds the wake");
+		assert!(
+			trace.lock().unwrap().is_empty(),
+			"no wake, no camera command"
+		);
+		assert_eq!(
+			handle.wake_lock().count(),
+			0,
+			"without a burst, nothing holds the wake"
+		);
 	}
 
 	/// The `press` must be **published** before the burst's first command,
@@ -968,7 +1001,9 @@ mod tests {
 		// The production path: the press report publishes the press, **then**
 		// declares the wake.
 		let publisher = StatusPublisher::new(
-			handle.mqtt_client().expect("this harness has an MQTT client"),
+			handle
+				.mqtt_client()
+				.expect("this harness has an MQTT client"),
 			handle.topic_prefix(),
 			handle.name(),
 		);
@@ -998,7 +1033,8 @@ mod tests {
 		);
 		let seen = vus_a_la_commande.lock().unwrap();
 		assert!(
-			seen.iter().any(|t| t == "bairelay/cam-appui/status/doorbell"),
+			seen.iter()
+				.any(|t| t == "bairelay/cam-appui/status/doorbell"),
 			"at the burst's first command the press was already published; observed: {seen:?}"
 		);
 	}
@@ -1104,7 +1140,10 @@ mod tests {
 		);
 		assert!(!handle.burst().in_flight(), "the guard is released");
 		assert!(
-			capture.published_topics().iter().any(|t| t.ends_with("status/burst")),
+			capture
+				.published_topics()
+				.iter()
+				.any(|t| t.ends_with("status/burst")),
 			"the detached burst published its state: {:?}",
 			capture.published_topics()
 		);
@@ -1116,13 +1155,19 @@ mod tests {
 		let guard = BurstGuard::new(Duration::from_millis(500));
 		let start = Instant::now();
 		assert!(guard.take(start));
-		assert!(!guard.take(start + Duration::from_millis(10)), "the window is running");
+		assert!(
+			!guard.take(start + Duration::from_millis(10)),
+			"the window is running"
+		);
 		guard.release_guard();
 		assert!(
 			!guard.take(start + Duration::from_millis(60)),
 			"a burst finished inside the window restarts nothing"
 		);
-		assert!(guard.take(start + Duration::from_millis(600)), "window past");
+		assert!(
+			guard.take(start + Duration::from_millis(600)),
+			"window past"
+		);
 	}
 
 	/// A family the camera has been refusing for [`FAMILY_MAX_REFUSALS`] wakes no
@@ -1134,20 +1179,38 @@ mod tests {
 	#[test]
 	fn a_family_refused_three_times_stays_out_of_the_plan() {
 		let guard = BurstGuard::new(Duration::from_millis(500));
-		assert!(!guard.family_saturated(Family::Image), "fresh, it is in the plan");
+		assert!(
+			!guard.family_saturated(Family::Image),
+			"fresh, it is in the plan"
+		);
 		assert_eq!(guard.note_family_refused(Family::Image), 1);
 		assert_eq!(guard.note_family_refused(Family::Image), 2);
-		assert!(!guard.family_saturated(Family::Image), "two refusals, it is still in");
-		assert_eq!(guard.note_family_refused(Family::Image), FAMILY_MAX_REFUSALS);
-		assert!(guard.family_saturated(Family::Image), "three refusals in a row, stop");
+		assert!(
+			!guard.family_saturated(Family::Image),
+			"two refusals, it is still in"
+		);
+		assert_eq!(
+			guard.note_family_refused(Family::Image),
+			FAMILY_MAX_REFUSALS
+		);
+		assert!(
+			guard.family_saturated(Family::Image),
+			"three refusals in a row, stop"
+		);
 
 		// The other families have nothing to do with it: `image` refuses and `chime`
 		// still shows up at the next wake.
-		assert!(!guard.family_saturated(Family::Chime), "one family does not drag the others");
+		assert!(
+			!guard.family_saturated(Family::Chime),
+			"one family does not drag the others"
+		);
 
 		// And a success reopens the door: the debt is cleared.
 		guard.note_family_read(Family::Image);
-		assert!(!guard.family_saturated(Family::Image), "a family that answered starts over at zero");
+		assert!(
+			!guard.family_saturated(Family::Image),
+			"a family that answered starts over at zero"
+		);
 
 		// The plan does not pay for it any more: with the budget counted, `image` (1) and
 		// `chime` (5) on a bound of 6, minus `image` set aside, leaves `chime`'s 5.
@@ -1161,7 +1224,11 @@ mod tests {
 			.copied()
 			.filter(|f| !guard.family_saturated(*f))
 			.collect();
-		assert_eq!(to_read, vec![Family::Chime], "the saturated family does not come back to the budget");
+		assert_eq!(
+			to_read,
+			vec![Family::Chime],
+			"the saturated family does not come back to the budget"
+		);
 		assert_eq!(build_plan(&to_read, 6).families, vec![Family::Chime]);
 	}
 
@@ -1181,13 +1248,21 @@ mod tests {
 		];
 		let plan = build_plan(&entries, COMMAND_BUDGET);
 		let head: Vec<&str> = plan.families.iter().take(2).map(|f| f.slug()).collect();
-		assert_eq!(head, vec!["osd", "motion"], "the two families that are of use enter first");
+		assert_eq!(
+			head,
+			vec!["osd", "motion"],
+			"the two families that are of use enter first"
+		);
 		assert_eq!(
 			*plan.families.last().expect("the plan is not empty"),
 			Family::Image,
 			"`image` brings up the rear"
 		);
-		assert!(plan.commands <= COMMAND_BUDGET, "{} commands", plan.commands);
+		assert!(
+			plan.commands <= COMMAND_BUDGET,
+			"{} commands",
+			plan.commands
+		);
 
 		// A narrower window: it is still `image` left on the platform, and
 		// not one of the two first ones.
@@ -1197,7 +1272,12 @@ mod tests {
 			"{:?} — the useless family is set aside before the others",
 			plan.families
 		);
-		assert_eq!(plan.families.len(), 4, "the four that pay off fit: {:?}", plan.families);
+		assert_eq!(
+			plan.families.len(),
+			4,
+			"the four that pay off fit: {:?}",
+			plan.families
+		);
 	}
 
 	/// The bound is **high**: no plan exceeds it, and an expensive family at the
@@ -1212,7 +1292,10 @@ mod tests {
 			plan.commands,
 			COMMAND_BUDGET
 		);
-		assert!(plan.skipped > 0, "sixteen families cost more than the bound");
+		assert!(
+			plan.skipped > 0,
+			"sixteen families cost more than the bound"
+		);
 
 		// `chime` (5) in front of one-command families: the plan pays them from
 		// the cheapest to the dearest, so the small ones go first.
@@ -1232,14 +1315,24 @@ mod tests {
 
 		// `ai` costs nothing: it stays in the plan, and its reason with it.
 		let plan = build_plan(&[Family::Ai], 0);
-		assert_eq!(plan.families, vec![Family::Ai], "a family with no command does not eat the bound");
+		assert_eq!(
+			plan.families,
+			vec![Family::Ai],
+			"a family with no command does not eat the bound"
+		);
 	}
 
 	#[test]
 	fn a_camera_nothing_has_proved_leaves_everything_to_ask() {
 		let nothing = unproven_from(&[]);
-		assert!(nothing.contains(&Family::Audio), "audio was never proved, so it is asked");
-		assert!(nothing.contains(&Family::Chime), "the chime was never proved either");
+		assert!(
+			nothing.contains(&Family::Audio),
+			"audio was never proved, so it is asked"
+		);
+		assert!(
+			nothing.contains(&Family::Chime),
+			"the chime was never proved either"
+		);
 		assert_eq!(
 			nothing.len(),
 			Family::ALL.len() - 2,
@@ -1252,16 +1345,28 @@ mod tests {
 		// The ordinary restart. Proving this list empty is what makes the startup read
 		// cost zero commands on a bridge that has already met its camera.
 		let proven: Vec<Family> = Family::ALL.into_iter().collect();
-		assert!(unproven_from(&proven).is_empty(), "nothing left to prove, nothing to spend");
+		assert!(
+			unproven_from(&proven).is_empty(),
+			"nothing left to prove, nothing to spend"
+		);
 	}
 
 	#[test]
 	fn the_startup_list_never_carries_battery_or_ai() {
 		let nothing = unproven_from(&[]);
-		assert!(!nothing.contains(&Family::Battery), "the battery is read outside the plan");
-		assert!(!nothing.contains(&Family::Ai), "no read can make ai writable");
+		assert!(
+			!nothing.contains(&Family::Battery),
+			"the battery is read outside the plan"
+		);
+		assert!(
+			!nothing.contains(&Family::Ai),
+			"no read can make ai writable"
+		);
 		let plan = build_plan(&nothing, COMMAND_BUDGET);
-		assert!(plan.commands <= COMMAND_BUDGET, "the bound holds at startup too");
+		assert!(
+			plan.commands <= COMMAND_BUDGET,
+			"the bound holds at startup too"
+		);
 	}
 
 	/// A camera without MQTT starts nothing: nobody is waiting for the read.

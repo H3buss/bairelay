@@ -17,6 +17,14 @@
 //! the *requested* value would survive a bridge restart, hide a firmware that
 //! ignores the write, and make Home Assistant lie.
 //!
+//! # Where the leaves go
+//!
+//! The engine never talks to a broker. It hands its leaves to a [`Sink`], which is
+//! either the retained MQTT publisher (the bridge) or a buffer (the `settings`
+//! one-shot command). One implementation of the read-modify-write law therefore
+//! serves both halves of the bridge: a value the CLI prints is the value the
+//! bridge would have retained, because the code path is the same one.
+//!
 //! When the camera **refuses** a family, that family's retained states are cleared
 //! (empty retained payload: HA shows “unknown”) and not replaced
 //! by a default value. “Refused” and “empty” must stay distinct —
@@ -29,8 +37,189 @@
 //! this module knows how to interrogate, block by block.
 
 use bairelay_mqtt::discovery::{EntityKind, SPECS};
+use bairelay_mqtt::error::MqttError;
 use bairelay_mqtt::settings::{Family, SettingCommand};
 use bairelay_mqtt::StatusPublisher;
+
+// ── Where the leaves go ─────────────────────────────────────────────────
+//
+// The engine below is the bridge's read-modify-write law: read the block, patch
+// one tag, send the **whole** block back, re-read, and report what the camera
+// kept. That law is what makes a reported value trustworthy, so it may not be
+// written twice — once for MQTT and once for the command line. The one place
+// the two halves differ is the **destination** of a leaf, which is what this
+// small type abstracts: a retained publish for the bridge, a buffer for
+// `bairelay settings`.
+
+/// One leaf of one family, as the engine produced it. `value: None` is not "no
+/// news": it is the engine's **clear** — the camera did not print that tag, or
+/// refused the family — and a report that dropped the distinction would turn
+/// "refused" into "unchanged", which is the exact confusion this module exists
+/// to prevent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LeafReport {
+	pub leaf: &'static str,
+	pub value: Option<String>,
+}
+
+/// Everything one family said during one pass of the engine: its leaves, its
+/// whole block as JSON, and its refusal reason (empty when the family is
+/// healthy). Built only by a [`Sink::recording`]; the MQTT sink discards it, as
+/// it always has.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct FamilyReport {
+	pub family: String,
+	pub leaves: Vec<LeafReport>,
+	pub json: Option<String>,
+	pub reason: Option<String>,
+}
+
+/// Where the engine's leaves go. Either the retained broker states Home
+/// Assistant reads, or a buffer a one-shot command prints — **never both in one
+/// pass**, which is why the choice is a constructor and not a flag: a command
+/// line that silently also moved the broker's retained states would be the
+/// bridge lying to Home Assistant from a diagnostic.
+pub(crate) struct Sink<'a> {
+	broker: Option<&'a StatusPublisher<'a>>,
+	reports: Vec<FamilyReport>,
+}
+
+impl<'a> Sink<'a> {
+	/// Retained publishes on the camera's topics: the bridge's route.
+	pub(crate) fn broker(publ: &'a StatusPublisher<'a>) -> Self {
+		Self {
+			broker: Some(publ),
+			reports: Vec::new(),
+		}
+	}
+
+	/// Nothing leaves the process; every leaf, JSON block and reason is kept, in
+	/// family order, for [`Sink::reports`]. One sink can therefore serve a read of
+	/// several families — which is what `bairelay settings` asks for, and what
+	/// makes it show the same blocks the bridge would have retained.
+	pub(crate) fn recording() -> Self {
+		Self {
+			broker: None,
+			reports: Vec::new(),
+		}
+	}
+
+	/// What the recording collected, one entry per family the engine touched, in
+	/// the order it touched them. Empty on a broker sink.
+	pub(crate) fn reports(&self) -> &[FamilyReport] {
+		&self.reports
+	}
+
+	/// The recording entry for `family`, created on first sight: the engine says
+	/// which family a leaf belongs to, and that is enough to group them without a
+	/// second bookkeeping pass.
+	fn family_report(&mut self, family: Family) -> Option<&mut FamilyReport> {
+		if self.broker.is_some() {
+			return None;
+		}
+		let slug = family.slug();
+		if !self.reports.iter().any(|r| r.family == slug) {
+			self.reports.push(FamilyReport {
+				family: slug.to_string(),
+				..Default::default()
+			});
+		}
+		self.reports.iter_mut().find(|r| r.family == slug)
+	}
+
+	/// Records one leaf, replacing an earlier value for the same leaf: within one
+	/// pass the engine may clear a leaf and then publish it (or the reverse), and
+	/// the **last** word is the one the operator must see — exactly as the last
+	/// retained publish is the one Home Assistant keeps.
+	fn note(&mut self, family: Family, leaf: &'static str, value: Option<String>) {
+		let Some(report) = self.family_report(family) else {
+			return;
+		};
+		match report.leaves.iter_mut().find(|l| l.leaf == leaf) {
+			Some(existing) => existing.value = value,
+			None => report.leaves.push(LeafReport { leaf, value }),
+		}
+	}
+
+	pub(crate) async fn publish_setting(
+		&mut self,
+		family: Family,
+		leaf: &'static str,
+		value: &str,
+	) -> core::result::Result<(), MqttError> {
+		self.note(family, leaf, Some(value.to_string()));
+		match self.broker {
+			Some(publ) => publ.publish_setting(family, leaf, value).await,
+			None => Ok(()),
+		}
+	}
+
+	pub(crate) async fn clear_setting(
+		&mut self,
+		family: Family,
+		leaf: &'static str,
+	) -> core::result::Result<(), MqttError> {
+		self.note(family, leaf, None);
+		match self.broker {
+			Some(publ) => publ.clear_setting(family, leaf).await,
+			None => Ok(()),
+		}
+	}
+
+	pub(crate) async fn publish_settings_json(
+		&mut self,
+		family: Family,
+		json: &str,
+	) -> core::result::Result<(), MqttError> {
+		if let Some(report) = self.family_report(family) {
+			report.json = Some(json.to_string());
+		}
+		match self.broker {
+			Some(publ) => publ.publish_settings_json(family, json).await,
+			None => Ok(()),
+		}
+	}
+
+	pub(crate) async fn clear_settings_json(
+		&mut self,
+		family: Family,
+	) -> core::result::Result<(), MqttError> {
+		if let Some(report) = self.family_report(family) {
+			report.json = None;
+		}
+		match self.broker {
+			Some(publ) => publ.clear_settings_json(family).await,
+			None => Ok(()),
+		}
+	}
+
+	pub(crate) async fn publish_family_reason(
+		&mut self,
+		family: Family,
+		reason: &str,
+	) -> core::result::Result<(), MqttError> {
+		if let Some(report) = self.family_report(family) {
+			report.reason = Some(reason.to_string());
+		}
+		match self.broker {
+			Some(publ) => publ.publish_family_reason(family, reason).await,
+			None => Ok(()),
+		}
+	}
+
+	pub(crate) async fn clear_family_reason(
+		&mut self,
+		family: Family,
+	) -> core::result::Result<(), MqttError> {
+		if let Some(report) = self.family_report(family) {
+			report.reason = None;
+		}
+		match self.broker {
+			Some(publ) => publ.clear_family_reason(family).await,
+			None => Ok(()),
+		}
+	}
+}
 
 use bairelay_neolink_core::bc::xml::{
 	AiDenoise, AudioCfg, AutoReboot, BatteryInfo, DingDongCfg, Dst, Ntp, RfAlarmCfg, Shelter,
@@ -57,10 +246,10 @@ pub(crate) type Result = core::result::Result<(), Error>;
 /// that tag. A leaf with no state at HA means “unknown”; leaving
 /// last time's value there would mean “unchanged”, which is not
 /// what we know.
-async fn put(publ: &StatusPublisher<'_>, family: Family, leaf: &str, value: Option<&str>) {
+async fn put(out: &mut Sink<'_>, family: Family, leaf: &'static str, value: Option<&str>) {
 	let outcome = match value {
-		Some(v) => publ.publish_setting(family, leaf, v).await,
-		None => publ.clear_setting(family, leaf).await,
+		Some(v) => out.publish_setting(family, leaf, v).await,
+		None => out.clear_setting(family, leaf).await,
 	};
 	if let Err(e) = outcome {
 		tracing::warn!(
@@ -73,27 +262,27 @@ async fn put(publ: &StatusPublisher<'_>, family: Family, leaf: &str, value: Opti
 }
 
 /// A switch: `on`/`off`, the two texts the `switch` entity discovers.
-async fn put_switch(publ: &StatusPublisher<'_>, family: Family, leaf: &str, value: Option<&str>) {
+async fn put_switch(out: &mut Sink<'_>, family: Family, leaf: &'static str, value: Option<&str>) {
 	match on_off_text(value) {
 		Some(on) => {
 			let text = if on { "on" } else { "off" };
-			put(publ, family, leaf, Some(text)).await;
+			put(out, family, leaf, Some(text)).await;
 		}
 		// `None` covers two cases: tag absent, and tag present with a
 		// text no documented firmware prints. In both cases we
 		// do not guess.
-		None => put(publ, family, leaf, None).await,
+		None => put(out, family, leaf, None).await,
 	}
 }
 
 /// A `binary_sensor`: `1`/`0`.
-async fn put_flag(publ: &StatusPublisher<'_>, family: Family, leaf: &str, value: Option<&str>) {
+async fn put_flag(out: &mut Sink<'_>, family: Family, leaf: &'static str, value: Option<&str>) {
 	match on_off_text(value) {
 		Some(on) => {
 			let text = if on { "1" } else { "0" };
-			put(publ, family, leaf, Some(text)).await;
+			put(out, family, leaf, Some(text)).await;
 		}
-		None => put(publ, family, leaf, None).await,
+		None => put(out, family, leaf, None).await,
 	}
 }
 
@@ -109,14 +298,16 @@ fn on_off_text(value: Option<&str>) -> Option<bool> {
 
 /// The family's whole block as JSON (topic `status/<family>/json`), for
 /// automations and diagnostics. The HA entities read the leaves.
-async fn publish_json<T: serde::Serialize>(publ: &StatusPublisher<'_>, family: Family, block: &T) {
+async fn publish_json<T: serde::Serialize>(out: &mut Sink<'_>, family: Family, block: &T) {
 	match serde_json::to_string(block) {
 		Ok(json) => {
-			if let Err(e) = publ.publish_settings_json(family, &json).await {
+			if let Err(e) = out.publish_settings_json(family, &json).await {
 				tracing::warn!(family = family.slug(), error = %e, "publishing a setting's JSON failed");
 			}
 		}
-		Err(e) => tracing::warn!(family = family.slug(), error = %e, "setting block not serialisable to JSON"),
+		Err(e) => {
+			tracing::warn!(family = family.slug(), error = %e, "setting block not serialisable to JSON")
+		}
 	}
 }
 
@@ -125,50 +316,92 @@ async fn publish_json<T: serde::Serialize>(publ: &StatusPublisher<'_>, family: F
 /// did speak.
 type Published = core::result::Result<usize, Error>;
 
-async fn publish_audio(publ: &StatusPublisher<'_>, cfg: &AudioCfg) {
+async fn publish_audio(out: &mut Sink<'_>, cfg: &AudioCfg) {
 	// The block's three volumes, one per XML tag: `<volume>` (general),
 	// `<talkAndReplyVolume>` (intercom), `<visitorVolume>` (doorbell).
 	// `AudioCfg::volume` is a `String` and not an `Option`: an empty string
 	// means “the camera did not print this tag”, not “the volume is
 	// zero”. Publishing `""` there would invent a state; we clear.
 	let general = Some(cfg.volume.as_str()).filter(|v| !v.trim().is_empty());
-	put(publ, Family::Audio, "general_volume", general).await;
-	put(publ, Family::Audio, "volume", cfg.talk_and_reply_volume.as_deref()).await;
-	put(publ, Family::Audio, "visitor_volume", cfg.visitor_volume.as_deref()).await;
-	put_switch(publ, Family::Audio, "visitor_loudspeaker", cfg.visitor_loudspeaker.as_deref()).await;
-	publish_json(publ, Family::Audio, cfg).await;
+	put(out, Family::Audio, "general_volume", general).await;
+	put(
+		out,
+		Family::Audio,
+		"volume",
+		cfg.talk_and_reply_volume.as_deref(),
+	)
+	.await;
+	put(
+		out,
+		Family::Audio,
+		"visitor_volume",
+		cfg.visitor_volume.as_deref(),
+	)
+	.await;
+	put_switch(
+		out,
+		Family::Audio,
+		"visitor_loudspeaker",
+		cfg.visitor_loudspeaker.as_deref(),
+	)
+	.await;
+	publish_json(out, Family::Audio, cfg).await;
 }
 
-async fn publish_denoise(publ: &StatusPublisher<'_>, cfg: &AiDenoise) {
-	put_switch(publ, Family::Denoise, "enable", cfg.enable.as_deref()).await;
-	put(publ, Family::Denoise, "level", cfg.level.as_deref()).await;
-	publish_json(publ, Family::Denoise, cfg).await;
+async fn publish_denoise(out: &mut Sink<'_>, cfg: &AiDenoise) {
+	put_switch(out, Family::Denoise, "enable", cfg.enable.as_deref()).await;
+	put(out, Family::Denoise, "level", cfg.level.as_deref()).await;
+	publish_json(out, Family::Denoise, cfg).await;
 }
 
-async fn publish_image(publ: &StatusPublisher<'_>, cfg: &ImageCfg) {
+async fn publish_image(out: &mut Sink<'_>, cfg: &ImageCfg) {
 	let v = &cfg.video_input;
-	put(publ, Family::Image, "bright", v.bright.as_deref()).await;
-	put(publ, Family::Image, "contrast", v.contrast.as_deref()).await;
-	put(publ, Family::Image, "saturation", v.saturation.as_deref()).await;
-	put(publ, Family::Image, "hue", v.hue.as_deref()).await;
-	put(publ, Family::Image, "sharpen", v.sharpen.as_deref()).await;
-	put(publ, Family::Image, "day_night", v.day_night.as_deref()).await;
-	publish_json(publ, Family::Image, cfg).await;
+	put(out, Family::Image, "bright", v.bright.as_deref()).await;
+	put(out, Family::Image, "contrast", v.contrast.as_deref()).await;
+	put(out, Family::Image, "saturation", v.saturation.as_deref()).await;
+	put(out, Family::Image, "hue", v.hue.as_deref()).await;
+	put(out, Family::Image, "sharpen", v.sharpen.as_deref()).await;
+	put(out, Family::Image, "day_night", v.day_night.as_deref()).await;
+	publish_json(out, Family::Image, cfg).await;
 }
 
-async fn publish_osd(publ: &StatusPublisher<'_>, cfg: &OsdCfg) {
-	put_switch(publ, Family::Osd, "datetime_enable", cfg.datetime.enable.as_deref()).await;
+async fn publish_osd(out: &mut Sink<'_>, cfg: &OsdCfg) {
+	put_switch(
+		out,
+		Family::Osd,
+		"datetime_enable",
+		cfg.datetime.enable.as_deref(),
+	)
+	.await;
 	// The name and the watermark live in the second block (44 returns both).
 	let name = cfg.channel_name.as_ref();
-	put_switch(publ, Family::Osd, "name_enable", name.and_then(|c| c.enable.as_deref())).await;
-	put(publ, Family::Osd, "name", name.and_then(|c| c.name.as_deref())).await;
-	put_switch(publ, Family::Osd, "watermark", name.and_then(|c| c.en_watermark.as_deref())).await;
-	publish_json(publ, Family::Osd, cfg).await;
+	put_switch(
+		out,
+		Family::Osd,
+		"name_enable",
+		name.and_then(|c| c.enable.as_deref()),
+	)
+	.await;
+	put(
+		out,
+		Family::Osd,
+		"name",
+		name.and_then(|c| c.name.as_deref()),
+	)
+	.await;
+	put_switch(
+		out,
+		Family::Osd,
+		"watermark",
+		name.and_then(|c| c.en_watermark.as_deref()),
+	)
+	.await;
+	publish_json(out, Family::Osd, cfg).await;
 }
 
-async fn publish_motion(publ: &StatusPublisher<'_>, cfg: &MotionCfg) {
-	put_switch(publ, Family::Motion, "enable", cfg.enable()).await;
-	put(publ, Family::Motion, "sensitivity", cfg.sensitivity()).await;
+async fn publish_motion(out: &mut Sink<'_>, cfg: &MotionCfg) {
+	put_switch(out, Family::Motion, "enable", cfg.enable()).await;
+	put(out, Family::Motion, "sensitivity", cfg.sensitivity()).await;
 	// No JSON here: the `<MdAlarm>` shape (the only answer some
 	// cameras give to msg 46) has fields the protocol does not enumerate, and
 	// publishing them adds nothing the two leaves above do not already say.
@@ -178,87 +411,135 @@ async fn publish_motion(publ: &StatusPublisher<'_>, cfg: &MotionCfg) {
 /// (`status/pir`, published by the dispatch) and its sensitivity. `pub(crate)`
 /// because writing the switch (`control/pir`) goes through the historic
 /// dispatch and wants the same spelling rule.
-pub(crate) async fn publish_pir(publ: &StatusPublisher<'_>, cfg: &RfAlarmCfg) {
+pub(crate) async fn publish_pir(out: &mut Sink<'_>, cfg: &RfAlarmCfg) {
 	// `sensiValue` (firmware v1.1+) and `sensitivity` (older) are two
 	// spellings of the same dial; we publish the one that exists.
 	let sens = cfg
 		.sensiValue
 		.map(|v| v.to_string())
 		.or_else(|| cfg.sensitivity.map(|v| v.to_string()));
-	put(publ, Family::Pir, "sensitivity", sens.as_deref()).await;
+	put(out, Family::Pir, "sensitivity", sens.as_deref()).await;
 	// The rest time between two alarms, in seconds, when the firmware
 	// prints it. `intervalUseRange` is not published as a separate entity: it is
 	// in the JSON below, and that is where to go read it if the value
 	// written does not survive the re-read.
 	put(
-		publ,
+		out,
 		Family::Pir,
 		"interval",
 		cfg.interval.map(|v| v.to_string()).as_deref(),
 	)
 	.await;
-	publish_json(publ, Family::Pir, cfg).await;
+	publish_json(out, Family::Pir, cfg).await;
 }
 
-async fn publish_ntp(publ: &StatusPublisher<'_>, cfg: &Ntp) {
-	put_switch(publ, Family::Ntp, "enable", cfg.enable.as_deref()).await;
-	put(publ, Family::Ntp, "server", cfg.server.as_deref()).await;
-	put(publ, Family::Ntp, "interval", cfg.synchronize_interval.as_deref()).await;
-	publish_json(publ, Family::Ntp, cfg).await;
+async fn publish_ntp(out: &mut Sink<'_>, cfg: &Ntp) {
+	put_switch(out, Family::Ntp, "enable", cfg.enable.as_deref()).await;
+	put(out, Family::Ntp, "server", cfg.server.as_deref()).await;
+	put(
+		out,
+		Family::Ntp,
+		"interval",
+		cfg.synchronize_interval.as_deref(),
+	)
+	.await;
+	publish_json(out, Family::Ntp, cfg).await;
 }
 
-async fn publish_dst(publ: &StatusPublisher<'_>, cfg: &Dst) {
+async fn publish_dst(out: &mut Sink<'_>, cfg: &Dst) {
 	let enable = cfg.enable.map(|v| v.to_string());
 	let offset = cfg.offset.map(|v| v.to_string());
-	put_switch(publ, Family::Dst, "enable", enable.as_deref()).await;
-	put(publ, Family::Dst, "offset", offset.as_deref()).await;
-	publish_json(publ, Family::Dst, cfg).await;
+	put_switch(out, Family::Dst, "enable", enable.as_deref()).await;
+	put(out, Family::Dst, "offset", offset.as_deref()).await;
+	publish_json(out, Family::Dst, cfg).await;
 }
 
-async fn publish_auto_reboot(publ: &StatusPublisher<'_>, cfg: &AutoReboot) {
-	put_switch(publ, Family::AutoReboot, "enable", cfg.enable.as_deref()).await;
-	put(publ, Family::AutoReboot, "weekday", cfg.week_day.as_deref()).await;
-	put(publ, Family::AutoReboot, "hour", cfg.hour.as_deref()).await;
-	put(publ, Family::AutoReboot, "minute", cfg.minute.as_deref()).await;
-	publish_json(publ, Family::AutoReboot, cfg).await;
+async fn publish_auto_reboot(out: &mut Sink<'_>, cfg: &AutoReboot) {
+	put_switch(out, Family::AutoReboot, "enable", cfg.enable.as_deref()).await;
+	put(out, Family::AutoReboot, "weekday", cfg.week_day.as_deref()).await;
+	put(out, Family::AutoReboot, "hour", cfg.hour.as_deref()).await;
+	put(out, Family::AutoReboot, "minute", cfg.minute.as_deref()).await;
+	publish_json(out, Family::AutoReboot, cfg).await;
 }
 
-async fn publish_general(publ: &StatusPublisher<'_>, cfg: &SystemGeneral) {
-	put(publ, Family::General, "osd_format", cfg.osd_format.as_deref()).await;
+async fn publish_general(out: &mut Sink<'_>, cfg: &SystemGeneral) {
+	put(
+		out,
+		Family::General,
+		"osd_format",
+		cfg.osd_format.as_deref(),
+	)
+	.await;
 	let time_format = cfg.time_format.map(|v| v.to_string());
-	put(publ, Family::General, "time_format", time_format.as_deref()).await;
-	put(publ, Family::General, "language", cfg.language.as_deref()).await;
-	put(publ, Family::General, "device_name", cfg.device_name.as_deref()).await;
+	put(out, Family::General, "time_format", time_format.as_deref()).await;
+	put(out, Family::General, "language", cfg.language.as_deref()).await;
+	put(
+		out,
+		Family::General,
+		"device_name",
+		cfg.device_name.as_deref(),
+	)
+	.await;
 	// `isDst` is read-only at the protocol level: the camera computes it. So a
 	// sensor, not a switch.
 	let is_dst = cfg.is_dst.map(|v| v.to_string());
-	put_flag(publ, Family::General, "is_dst", is_dst.as_deref()).await;
-	publish_json(publ, Family::General, cfg).await;
+	put_flag(out, Family::General, "is_dst", is_dst.as_deref()).await;
+	publish_json(out, Family::General, cfg).await;
 }
 
-async fn publish_masks(publ: &StatusPublisher<'_>, cfg: &Shelter) {
-	put_flag(publ, Family::Mask, "enable", cfg.enable.as_deref()).await;
-	put(publ, Family::Mask, "max_num", cfg.max_num.as_deref()).await;
-	publish_json(publ, Family::Mask, cfg).await;
+async fn publish_masks(out: &mut Sink<'_>, cfg: &Shelter) {
+	put_flag(out, Family::Mask, "enable", cfg.enable.as_deref()).await;
+	put(out, Family::Mask, "max_num", cfg.max_num.as_deref()).await;
+	publish_json(out, Family::Mask, cfg).await;
 }
 
-async fn publish_sleep(publ: &StatusPublisher<'_>, cfg: &SleepState) {
-	put_flag(publ, Family::Sleep, "state", cfg.sleep.as_deref()).await;
+async fn publish_sleep(out: &mut Sink<'_>, cfg: &SleepState) {
+	put_flag(out, Family::Sleep, "state", cfg.sleep.as_deref()).await;
 }
 
-async fn publish_wifi(publ: &StatusPublisher<'_>, cfg: &WifiSignal) {
-	put(publ, Family::Wifi, "signal", cfg.signal.as_deref()).await;
+async fn publish_wifi(out: &mut Sink<'_>, cfg: &WifiSignal) {
+	put(out, Family::Wifi, "signal", cfg.signal.as_deref()).await;
 }
 
 /// The bonus states of frame 253. No JSON for this family:
 /// `<BatteryInfo>` carries a `<username>` and the camera's `system`/`network`/`alarm`
 /// tokens, which have no business in a state retained on a broker.
-async fn publish_battery(publ: &StatusPublisher<'_>, cfg: &BatteryInfo) {
-	put(publ, Family::Battery, "voltage", Some(&cfg.voltage.to_string())).await;
-	put(publ, Family::Battery, "current", Some(&cfg.current.to_string())).await;
-	put(publ, Family::Battery, "temperature", Some(&cfg.temperature.to_string())).await;
-	put(publ, Family::Battery, "charge_status", Some(cfg.charge_status.as_str())).await;
-	put(publ, Family::Battery, "low_power", Some(&cfg.low_power.to_string())).await;
+async fn publish_battery(out: &mut Sink<'_>, cfg: &BatteryInfo) {
+	put(
+		out,
+		Family::Battery,
+		"voltage",
+		Some(&cfg.voltage.to_string()),
+	)
+	.await;
+	put(
+		out,
+		Family::Battery,
+		"current",
+		Some(&cfg.current.to_string()),
+	)
+	.await;
+	put(
+		out,
+		Family::Battery,
+		"temperature",
+		Some(&cfg.temperature.to_string()),
+	)
+	.await;
+	put(
+		out,
+		Family::Battery,
+		"charge_status",
+		Some(cfg.charge_status.as_str()),
+	)
+	.await;
+	put(
+		out,
+		Family::Battery,
+		"low_power",
+		Some(&cfg.low_power.to_string()),
+	)
+	.await;
 }
 
 /// The list of paired chimes, as JSON.
@@ -266,7 +547,7 @@ async fn publish_battery(publ: &StatusPublisher<'_>, cfg: &BatteryInfo) {
 /// `chimes == None` (msg 484 refused) publishes **nothing**: that is “the camera
 /// did not answer”, not “there is no chime”. `Some(vec![])` publishes
 /// `[]`, which does mean “paired: none”.
-async fn publish_chime(publ: &StatusPublisher<'_>, cfg: &DingDongCfg) {
+async fn publish_chime(out: &mut Sink<'_>, cfg: &DingDongCfg) {
 	match cfg.chimes.as_ref() {
 		Some(list) => {
 			let items: Vec<serde_json::Value> = list
@@ -290,21 +571,35 @@ async fn publish_chime(publ: &StatusPublisher<'_>, cfg: &DingDongCfg) {
 				})
 				.collect();
 			let json = serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_string());
-			put(publ, Family::Chime, "list", Some(&json)).await;
+			put(out, Family::Chime, "list", Some(&json)).await;
 		}
-		None => put(publ, Family::Chime, "list", None).await,
+		None => put(out, Family::Chime, "list", None).await,
 	}
 	// Volume and melody come from 485 (`dingdongDeviceOpt`), which is only queried
 	// when a chime was found. Absent = no state, not a “0”.
 	let params = cfg.params.as_ref();
-	put(publ, Family::Chime, "volume", params.and_then(|p| p.vol_level.as_deref())).await;
-	put(publ, Family::Chime, "music", params.and_then(|p| p.music_id.as_deref())).await;
+	put(
+		out,
+		Family::Chime,
+		"volume",
+		params.and_then(|p| p.vol_level.as_deref()),
+	)
+	.await;
+	put(
+		out,
+		Family::Chime,
+		"music",
+		params.and_then(|p| p.music_id.as_deref()),
+	)
+	.await;
 	// The melodies **the camera** printed: the `musicId`s of its
 	// `<alarminCfg>` (486) plus the one from its 485. This is the only melody
 	// list this bridge publishes — no local table and no invented id, because
 	// the camera's melody listing carries no usable identifier.
-	let param_melody =
-		params.and_then(|p| p.music_id.as_deref()).map(str::trim).filter(|m| !m.is_empty());
+	let param_melody = params
+		.and_then(|p| p.music_id.as_deref())
+		.map(str::trim)
+		.filter(|m| !m.is_empty());
 	let evenements = cfg.events.as_deref().unwrap_or(&[]);
 	let mut melodies: Vec<&str> = evenements
 		.iter()
@@ -316,12 +611,16 @@ async fn publish_chime(publ: &StatusPublisher<'_>, cfg: &DingDongCfg) {
 		.collect();
 	melodies.sort_by_key(|m: &&str| m.parse::<u32>().ok().map_or(u32::MAX, |n| n));
 	melodies.dedup();
-	let melodies = if melodies.is_empty() { None } else { Some(melodies.join(",")) };
-	put(publ, Family::Chime, "melodies", melodies.as_deref()).await;
+	let melodies = if melodies.is_empty() {
+		None
+	} else {
+		Some(melodies.join(","))
+	};
+	put(out, Family::Chime, "melodies", melodies.as_deref()).await;
 	// The whole block as JSON (`status/chime/json`): it is what lets someone verify
 	// in the field what the camera actually answered on
 	// 483/484/485/486/609, without hooking a sniffer up to the camera.
-	publish_json(publ, Family::Chime, cfg).await;
+	publish_json(out, Family::Chime, cfg).await;
 }
 
 // ── Verdict only: synchronisation on demand ─────────────────────────────
@@ -341,11 +640,11 @@ fn leaves_of(family: Family) -> impl Iterator<Item = &'static str> {
 /// The reason for that refusal is published next to it, not in its place: see
 /// [`publish_reason`]. Clearing without explaining gives back exactly the silence
 /// the operator cannot diagnose.
-pub(crate) async fn clear_family(publ: &StatusPublisher<'_>, family: Family) {
+pub(crate) async fn clear_family(out: &mut Sink<'_>, family: Family) {
 	for leaf in leaves_of(family) {
-		put(publ, family, leaf, None).await;
+		put(out, family, leaf, None).await;
 	}
-	let _ = publ.clear_settings_json(family).await;
+	let _ = out.clear_settings_json(family).await;
 }
 
 /// The reason a family did not answer in time. The timeout is raised by the
@@ -369,8 +668,7 @@ pub(crate) const REASON_NO_SESSION: &str =
 ///
 /// Built in two parts because the first half is the technical reason,
 /// which varies with the error: see [`publish_reason_unknown`].
-pub(crate) const REASON_NO_LOCK: &str =
-	" - setting not locked: the family keeps its state";
+pub(crate) const REASON_NO_LOCK: &str = " - setting not locked: the family keeps its state";
 
 /// The consequence of a **transient** refusal, published this time **first** in
 /// the sentence: [`bairelay_mqtt::status::publishable_reason`] cuts at 160 characters keeping the
@@ -427,8 +725,8 @@ pub(crate) const REASON_AI_NO_TAG: &str = concat!(
 /// scrubbed by [`bairelay_mqtt::status::publishable_reason`]: no raw XML, no
 /// identifier, no secret. A publication error does not propagate — the broker is
 /// not what decides OK/FAIL — but it is logged.
-pub(crate) async fn publish_reason(publ: &StatusPublisher<'_>, family: Family, reason: &str) {
-	if let Err(e) = publ.publish_family_reason(family, reason).await {
+pub(crate) async fn publish_reason(out: &mut Sink<'_>, family: Family, reason: &str) {
+	if let Err(e) = out.publish_family_reason(family, reason).await {
 		tracing::warn!(family = family.slug(), error = %e, "publishing the reason for a refusal failed");
 	}
 }
@@ -440,12 +738,8 @@ pub(crate) async fn publish_reason(publ: &StatusPublisher<'_>, family: Family, r
 /// Assistant ([`REASON_NO_LOCK`]): what is written here locks no
 /// entity. That is the half the operator looks at first, and without it a
 /// `400` during a burst of fifteen commands looks like a forbidden setting.
-pub(crate) async fn publish_reason_unknown(
-	publ: &StatusPublisher<'_>,
-	family: Family,
-	reason: &str,
-) {
-	publish_reason(publ, family, &format!("{reason}{REASON_NO_LOCK}")).await;
+pub(crate) async fn publish_reason_unknown(out: &mut Sink<'_>, family: Family, reason: &str) {
+	publish_reason(out, family, &format!("{reason}{REASON_NO_LOCK}")).await;
 }
 
 /// Publishes the reason for a **transient** refusal: the camera answered badly, too
@@ -455,18 +749,14 @@ pub(crate) async fn publish_reason_unknown(
 /// : it is the half the operator looks at and it has to survive the cut at
 /// 160 characters. A `400` torn out during a burst of fifteen radio commands must
 /// never again look like a forbidden setting.
-pub(crate) async fn publish_reason_transient(
-	publ: &StatusPublisher<'_>,
-	family: Family,
-	reason: &str,
-) {
-	publish_reason(publ, family, &format!("{REASON_TRANSIENT}, {reason}")).await;
+pub(crate) async fn publish_reason_transient(out: &mut Sink<'_>, family: Family, reason: &str) {
+	publish_reason(out, family, &format!("{REASON_TRANSIENT}, {reason}")).await;
 }
 
 /// Makes the reason disappear: the family just answered, so the reason for a
 /// past refusal has no business being left on the broker.
-pub(crate) async fn clear_reason(publ: &StatusPublisher<'_>, family: Family) {
-	if let Err(e) = publ.clear_family_reason(family).await {
+pub(crate) async fn clear_reason(out: &mut Sink<'_>, family: Family) {
+	if let Err(e) = out.clear_family_reason(family).await {
 		tracing::warn!(family = family.slug(), error = %e, "clearing the reason for a refusal failed");
 	}
 }
@@ -594,7 +884,10 @@ pub(crate) struct Writability {
 impl Writability {
 	/// A fresh verdict: "writable, nothing to report".
 	pub(crate) fn new() -> Self {
-		Writability { writable: true, cause: None }
+		Writability {
+			writable: true,
+			cause: None,
+		}
 	}
 }
 
@@ -630,12 +923,12 @@ impl Writability {
 /// did not answer is paying twice for a radio that is asleep.
 pub(crate) async fn read_family(
 	bc: &BcCamera,
-	publ: &StatusPublisher<'_>,
+	out: &mut Sink<'_>,
 	family: Family,
 ) -> (Family, Verdict) {
 	let mut scope = Writability::new();
-	match sync_family(bc, publ, family, &mut scope).await {
-		Ok(n) => promise(publ, family, scope, n).await,
+	match sync_family(bc, out, family, &mut scope).await {
+		Ok(n) => promise(out, family, scope, n).await,
 		Err(e) if is_retryable(&e) => {
 			tracing::debug!(
 				family = family.slug(),
@@ -643,12 +936,12 @@ pub(crate) async fn read_family(
 				"settings read refused with a transient code: a second attempt"
 			);
 			let mut second = Writability::new();
-			match sync_family(bc, publ, family, &mut second).await {
-				Ok(n) => promise(publ, family, second, n).await,
-				Err(deuxieme) => fallback(publ, family, &deuxieme).await,
+			match sync_family(bc, out, family, &mut second).await {
+				Ok(n) => promise(out, family, second, n).await,
+				Err(deuxieme) => fallback(out, family, &deuxieme).await,
 			}
 		}
-		Err(e) => fallback(publ, family, &e).await,
+		Err(e) => fallback(out, family, &e).await,
 	}
 }
 
@@ -661,12 +954,12 @@ pub(crate) async fn read_family(
 /// publishing the battery with two verdict rules is exactly the
 /// divergence this module refuses everywhere else.
 pub(crate) async fn battery_read(
-	publ: &StatusPublisher<'_>,
+	out: &mut Sink<'_>,
 	outcome: &CoreResult<BatteryInfo>,
 ) -> (Family, Verdict) {
 	match outcome {
-		Ok(_) => promise(publ, Family::Battery, Writability::new(), 5).await,
-		Err(e) => fallback(publ, Family::Battery, e).await,
+		Ok(_) => promise(out, Family::Battery, Writability::new(), 5).await,
+		Err(e) => fallback(out, Family::Battery, e).await,
 	}
 }
 
@@ -674,7 +967,7 @@ pub(crate) async fn battery_read(
 /// if we know how to send the block back, otherwise the sentence explaining why the
 /// write will never be promised. The states stay in place — they are right.
 async fn promise(
-	publ: &StatusPublisher<'_>,
+	out: &mut Sink<'_>,
 	family: Family,
 	scope: Writability,
 	leaves: usize,
@@ -686,11 +979,11 @@ async fn promise(
 		"settings synchronised"
 	);
 	if scope.writable {
-		clear_reason(publ, family).await;
+		clear_reason(out, family).await;
 		return (family, Verdict::Writable);
 	}
 	// Not a refusal from the camera: a promise we are not going to make.
-	publish_reason(publ, family, scope.cause.unwrap_or(REASON_READ_ONLY)).await;
+	publish_reason(out, family, scope.cause.unwrap_or(REASON_READ_ONLY)).await;
 	(family, Verdict::NotWritable)
 }
 
@@ -707,15 +1000,15 @@ async fn promise(
 /// * **impossible attempt** (no session, camera unreachable, ability
 ///   missing) → [`Verdict::Unknown`]: the bridge cannot promise what it did not
 ///   get to attempt, discovery keeps what it had.
-async fn fallback(publ: &StatusPublisher<'_>, family: Family, e: &Error) -> (Family, Verdict) {
-	clear_family(publ, family).await;
+async fn fallback(out: &mut Sink<'_>, family: Family, e: &Error) -> (Family, Verdict) {
+	clear_family(out, family).await;
 	if is_transient(e) {
 		tracing::debug!(
 			family = family.slug(),
 			error = %e,
 			"settings read transiently refused: states cleared, reason published, family left writable"
 		);
-		publish_reason_transient(publ, family, &cause(e)).await;
+		publish_reason_transient(out, family, &cause(e)).await;
 		return (family, Verdict::Transient);
 	}
 	tracing::debug!(
@@ -723,7 +1016,7 @@ async fn fallback(publ: &StatusPublisher<'_>, family: Family, e: &Error) -> (Fam
 		error = %e,
 		"settings read unsuccessful: states cleared, reason published, verdict unchanged"
 	);
-	publish_reason_unknown(publ, family, &cause(e)).await;
+	publish_reason_unknown(out, family, &cause(e)).await;
 	(family, Verdict::Unknown)
 }
 
@@ -781,152 +1074,184 @@ fn is_retryable(e: &Error) -> bool {
 /// block it is re-reading.
 pub(crate) async fn sync_family(
 	bc: &BcCamera,
-	publ: &StatusPublisher<'_>,
+	out: &mut Sink<'_>,
 	family: Family,
 	scope: &mut Writability,
 ) -> Published {
 	match family {
-		Family::Audio => async {
-			let cfg = bc.get_audio_cfg(false).await?;
-			publish_audio(publ, &cfg).await;
-			// Four leaves since the third volume got its entity:
-			// `<volume>`, `<talkAndReplyVolume>`, `<visitorVolume>`,
-			// `<visitorLoudspeaker>`.
-			Ok(4)
-		}
-		.await,
-		Family::Denoise => async {
-			let cfg = bc.get_ai_denoise().await?;
-			publish_denoise(publ, &cfg).await;
-			Ok(2)
-		}
-		.await,
-		Family::Image => async {
-			let cfg = bc.get_image_cfg().await?;
-			publish_image(publ, &cfg).await;
-			Ok(6)
-		}
-		.await,
-		Family::Osd => async {
-			let cfg = bc.get_osd_cfg().await?;
-			// Three of the four OSD leaves — the displayed name, showing the
-			// name, the watermark — live in `<OsdChannelName>`. Without
-			// that tag we have nothing to send back: that is our refusal, not
-			// the camera's, and it is the only one that locks a family.
-			// The timestamp switch, on its side, would have stayed writable; the
-			// granularity discovery offers is the family, so it pays for the other
-			// three — a trade-off accepted and written down with the OSD analysis.
-			if cfg.channel_name.is_none() {
-				scope.writable = false;
-				scope.cause = Some(REASON_NO_OSDCHANNEL);
+		Family::Audio => {
+			async {
+				let cfg = bc.get_audio_cfg(false).await?;
+				publish_audio(out, &cfg).await;
+				// Four leaves since the third volume got its entity:
+				// `<volume>`, `<talkAndReplyVolume>`, `<visitorVolume>`,
+				// `<visitorLoudspeaker>`.
+				Ok(4)
 			}
-			publish_osd(publ, &cfg).await;
-			Ok(4)
+			.await
 		}
-		.await,
-		Family::Motion => async {
-			let cfg = bc.get_motion_cfg().await?;
-			// Two carriers, only one rewritable: `<MD>` sends back, `<MdAlarm>`
-			// does not (msg 47 expects a `<MD>`). Reading one of the two therefore does
-			// not authorise promising the write — which is exactly what discovery
-			// must stop doing.
-			scope.writable = matches!(cfg, MotionCfg::Md(_));
-			publish_motion(publ, &cfg).await;
-			Ok(2)
-		}
-		.await,
-		Family::Pir => async {
-			let cfg = bc.get_pirstate().await?;
-			publish_pir(publ, &cfg).await;
-			Ok(2)
-		}
-		.await,
-		Family::Ntp => async {
-			let cfg = bc.get_ntp().await?;
-			publish_ntp(publ, &cfg).await;
-			Ok(3)
-		}
-		.await,
-		Family::Dst => async {
-			let cfg = bc.get_dst().await?;
-			publish_dst(publ, &cfg).await;
-			Ok(2)
-		}
-		.await,
-		Family::AutoReboot => async {
-			let cfg = bc.get_auto_reboot().await?;
-			publish_auto_reboot(publ, &cfg).await;
-			Ok(4)
-		}
-		.await,
-		Family::General => async {
-			let cfg = bc.get_general().await?;
-			publish_general(publ, &cfg).await;
-			Ok(5)
-		}
-		.await,
-		Family::Mask => async {
-			let cfg = bc.get_privacy_masks().await?;
-			publish_masks(publ, &cfg).await;
-			Ok(2)
-		}
-		.await,
-		Family::Sleep => async {
-			let cfg = bc.get_sleep_state().await?;
-			publish_sleep(publ, &cfg).await;
-			Ok(1)
-		}
-		.await,
-		Family::Wifi => async {
-			let cfg = bc.get_wifi_signal().await?;
-			publish_wifi(publ, &cfg).await;
-			Ok(1)
-		}
-		.await,
-		Family::Battery => async {
-			let cfg = bc.battery_info().await?;
-			publish_battery(publ, &cfg).await;
-			Ok(5)
-		}
-		.await,
-		Family::Chime => async {
-			// Five commands (483, 484, 485, 486, 609): the most expensive family
-			// of the protocol, and the only one whose read refuses itself on
-			// a model without a chime.
-			let cfg = bc.get_ding_dong_cfg().await?;
-			publish_chime(publ, &cfg).await;
-			// No identifier = nothing to screw the 485's `<id>` onto: the volume
-			// is not “refused by the camera”, it is **unaddressable**, and
-			// writing it would send a command with no recipient. Local verdict,
-			// like `<MdAlarm>` and `<OsdChannelName>` — not a 400.
-			if cfg.chime_id.is_none() {
-				scope.writable = false;
-				scope.cause = Some(if cfg.list_answered_without_entry {
-					REASON_CHIME_NO_ENTRY
-				} else {
-					REASON_CHIME_NO_ID
-				});
+		Family::Denoise => {
+			async {
+				let cfg = bc.get_ai_denoise().await?;
+				publish_denoise(out, &cfg).await;
+				Ok(2)
 			}
-			Ok(4)
+			.await
 		}
-		.await,
-		Family::Ai => async {
-			// No camera command at all: this is the verdict, not a re-read.
-			//
-			// The `ai/*` entities publish their state (they come from the
-			// 33 push) and have **no** command topic. The cause is not in
-			// the bridge: no activation tag for a detection type has ever been
-			// read anywhere (the documented answers to 342/343 show only
-			// `<sensitivity>`/`<stayTime>`/sizes, and 342 is queried
-			// **per type**). Publishing a `command_topic` would promise a write
-			// on an invented tag. Hence this reason, which replaces silence with the
-			// check to perform; and hence no state touched here — the event
-			// sensors' states are not read back.
-			scope.writable = false;
-			scope.cause = Some(REASON_AI_NO_TAG);
-			Ok(0)
+		Family::Image => {
+			async {
+				let cfg = bc.get_image_cfg().await?;
+				publish_image(out, &cfg).await;
+				Ok(6)
+			}
+			.await
 		}
-		.await,
+		Family::Osd => {
+			async {
+				let cfg = bc.get_osd_cfg().await?;
+				// Three of the four OSD leaves — the displayed name, showing the
+				// name, the watermark — live in `<OsdChannelName>`. Without
+				// that tag we have nothing to send back: that is our refusal, not
+				// the camera's, and it is the only one that locks a family.
+				// The timestamp switch, on its side, would have stayed writable; the
+				// granularity discovery offers is the family, so it pays for the other
+				// three — a trade-off accepted and written down with the OSD analysis.
+				if cfg.channel_name.is_none() {
+					scope.writable = false;
+					scope.cause = Some(REASON_NO_OSDCHANNEL);
+				}
+				publish_osd(out, &cfg).await;
+				Ok(4)
+			}
+			.await
+		}
+		Family::Motion => {
+			async {
+				let cfg = bc.get_motion_cfg().await?;
+				// Two carriers, only one rewritable: `<MD>` sends back, `<MdAlarm>`
+				// does not (msg 47 expects a `<MD>`). Reading one of the two therefore does
+				// not authorise promising the write — which is exactly what discovery
+				// must stop doing.
+				scope.writable = matches!(cfg, MotionCfg::Md(_));
+				publish_motion(out, &cfg).await;
+				Ok(2)
+			}
+			.await
+		}
+		Family::Pir => {
+			async {
+				let cfg = bc.get_pirstate().await?;
+				publish_pir(out, &cfg).await;
+				Ok(2)
+			}
+			.await
+		}
+		Family::Ntp => {
+			async {
+				let cfg = bc.get_ntp().await?;
+				publish_ntp(out, &cfg).await;
+				Ok(3)
+			}
+			.await
+		}
+		Family::Dst => {
+			async {
+				let cfg = bc.get_dst().await?;
+				publish_dst(out, &cfg).await;
+				Ok(2)
+			}
+			.await
+		}
+		Family::AutoReboot => {
+			async {
+				let cfg = bc.get_auto_reboot().await?;
+				publish_auto_reboot(out, &cfg).await;
+				Ok(4)
+			}
+			.await
+		}
+		Family::General => {
+			async {
+				let cfg = bc.get_general().await?;
+				publish_general(out, &cfg).await;
+				Ok(5)
+			}
+			.await
+		}
+		Family::Mask => {
+			async {
+				let cfg = bc.get_privacy_masks().await?;
+				publish_masks(out, &cfg).await;
+				Ok(2)
+			}
+			.await
+		}
+		Family::Sleep => {
+			async {
+				let cfg = bc.get_sleep_state().await?;
+				publish_sleep(out, &cfg).await;
+				Ok(1)
+			}
+			.await
+		}
+		Family::Wifi => {
+			async {
+				let cfg = bc.get_wifi_signal().await?;
+				publish_wifi(out, &cfg).await;
+				Ok(1)
+			}
+			.await
+		}
+		Family::Battery => {
+			async {
+				let cfg = bc.battery_info().await?;
+				publish_battery(out, &cfg).await;
+				Ok(5)
+			}
+			.await
+		}
+		Family::Chime => {
+			async {
+				// Five commands (483, 484, 485, 486, 609): the most expensive family
+				// of the protocol, and the only one whose read refuses itself on
+				// a model without a chime.
+				let cfg = bc.get_ding_dong_cfg().await?;
+				publish_chime(out, &cfg).await;
+				// No identifier = nothing to screw the 485's `<id>` onto: the volume
+				// is not “refused by the camera”, it is **unaddressable**, and
+				// writing it would send a command with no recipient. Local verdict,
+				// like `<MdAlarm>` and `<OsdChannelName>` — not a 400.
+				if cfg.chime_id.is_none() {
+					scope.writable = false;
+					scope.cause = Some(if cfg.list_answered_without_entry {
+						REASON_CHIME_NO_ENTRY
+					} else {
+						REASON_CHIME_NO_ID
+					});
+				}
+				Ok(4)
+			}
+			.await
+		}
+		Family::Ai => {
+			async {
+				// No camera command at all: this is the verdict, not a re-read.
+				//
+				// The `ai/*` entities publish their state (they come from the
+				// 33 push) and have **no** command topic. The cause is not in
+				// the bridge: no activation tag for a detection type has ever been
+				// read anywhere (the documented answers to 342/343 show only
+				// `<sensitivity>`/`<stayTime>`/sizes, and 342 is queried
+				// **per type**). Publishing a `command_topic` would promise a write
+				// on an invented tag. Hence this reason, which replaces silence with the
+				// check to perform; and hence no state touched here — the event
+				// sensors' states are not read back.
+				scope.writable = false;
+				scope.cause = Some(REASON_AI_NO_TAG);
+				Ok(0)
+			}
+			.await
+		}
 	}
 }
 
@@ -954,14 +1279,10 @@ pub(crate) async fn sync_family(
 /// families already re-read before the interruption are still published by the
 /// discovery. Throwing them away with the rest would leave Home Assistant promising
 /// a write on a family we have just re-read.
-pub(crate) async fn sync_all(
-	bc: &BcCamera,
-	publ: &StatusPublisher<'_>,
-	read: &mut Vec<(Family, Verdict)>,
-) {
+pub(crate) async fn sync_all(bc: &BcCamera, out: &mut Sink<'_>, read: &mut Vec<(Family, Verdict)>) {
 	read.reserve(Family::ALL.len());
 	for family in Family::ALL {
-		read.push(read_family(bc, publ, family).await);
+		read.push(read_family(bc, out, family).await);
 	}
 }
 
@@ -983,15 +1304,12 @@ fn tag_present(current: Option<&str>, tag: &str) -> CoreResult<()> {
 /// Same for a numeric tag (`<enable>`, `<offset>`), whose absence shows
 /// just as well on the `Option`.
 fn tag_present_opt<T>(current: &Option<T>, tag: &str) -> CoreResult<()> {
-	current
-		.as_ref()
-		.map(|_| ())
-		.ok_or_else(|| {
-			Error::Usage(format!(
-				"this camera's reply has no <{tag}> tag, so this setting cannot be written; \
+	current.as_ref().map(|_| ()).ok_or_else(|| {
+		Error::Usage(format!(
+			"this camera's reply has no <{tag}> tag, so this setting cannot be written; \
 				 refusing to invent a tag the firmware did not send"
-			))
-		})
+		))
+	})
 }
 
 /// Applies a setting command: read the block, edit the one
@@ -1003,7 +1321,7 @@ fn tag_present_opt<T>(current: &Option<T>, tag: &str) -> CoreResult<()> {
 /// that was requested, and the log says so).
 pub(crate) async fn apply_setting(
 	bc: &BcCamera,
-	publ: &StatusPublisher<'_>,
+	out: &mut Sink<'_>,
 	cmd: &SettingCommand,
 ) -> Result {
 	match cmd {
@@ -1024,15 +1342,19 @@ pub(crate) async fn apply_setting(
 			cfg.volume = v.clone();
 			let after = bc.set_audio_cfg(&cfg, false).await?;
 			warn_if_ignored("volume", v, Some(after.volume.as_str()));
-			publish_audio(publ, &after).await;
+			publish_audio(out, &after).await;
 		}
 		SettingCommand::AudioVolume(v) => {
 			let mut cfg = bc.get_audio_cfg(false).await?;
 			tag_present(cfg.talk_and_reply_volume.as_deref(), "talkAndReplyVolume")?;
 			cfg.talk_and_reply_volume = Some(v.clone());
 			let after = bc.set_audio_cfg(&cfg, false).await?;
-			warn_if_ignored("talkAndReplyVolume", v, after.talk_and_reply_volume.as_deref());
-			publish_audio(publ, &after).await;
+			warn_if_ignored(
+				"talkAndReplyVolume",
+				v,
+				after.talk_and_reply_volume.as_deref(),
+			);
+			publish_audio(out, &after).await;
 		}
 		SettingCommand::AudioVisitorVolume(v) => {
 			let mut cfg = bc.get_audio_cfg(false).await?;
@@ -1040,7 +1362,7 @@ pub(crate) async fn apply_setting(
 			cfg.visitor_volume = Some(v.clone());
 			let after = bc.set_audio_cfg(&cfg, false).await?;
 			warn_if_ignored("visitorVolume", v, after.visitor_volume.as_deref());
-			publish_audio(publ, &after).await;
+			publish_audio(out, &after).await;
 		}
 		SettingCommand::AudioVisitorLoudspeaker(on) => {
 			let mut cfg = bc.get_audio_cfg(false).await?;
@@ -1048,8 +1370,12 @@ pub(crate) async fn apply_setting(
 			let text = bit(*on);
 			cfg.visitor_loudspeaker = Some(text.to_string());
 			let after = bc.set_audio_cfg(&cfg, false).await?;
-			warn_if_ignored("visitorLoudspeaker", text, after.visitor_loudspeaker.as_deref());
-			publish_audio(publ, &after).await;
+			warn_if_ignored(
+				"visitorLoudspeaker",
+				text,
+				after.visitor_loudspeaker.as_deref(),
+			);
+			publish_audio(out, &after).await;
 		}
 		// ── aiDenoise (439 / 440) ───────────────────────────────────────
 		SettingCommand::DenoiseEnable(on) => {
@@ -1058,7 +1384,7 @@ pub(crate) async fn apply_setting(
 			cfg.enable = Some(bit(*on).to_string());
 			let after = bc.set_ai_denoise(&cfg).await?;
 			warn_if_ignored("aiDenoise.enable", bit(*on), after.enable.as_deref());
-			publish_denoise(publ, &after).await;
+			publish_denoise(out, &after).await;
 		}
 		SettingCommand::DenoiseLevel(v) => {
 			let mut cfg = bc.get_ai_denoise().await?;
@@ -1066,51 +1392,51 @@ pub(crate) async fn apply_setting(
 			cfg.level = Some(v.clone());
 			let after = bc.set_ai_denoise(&cfg).await?;
 			warn_if_ignored("aiDenoise.level", v, after.level.as_deref());
-			publish_denoise(publ, &after).await;
+			publish_denoise(out, &after).await;
 		}
 		// ── image (26 / 25) ─────────────────────────────────────────────
 		SettingCommand::ImageBright(v) => {
 			let mut cfg = bc.get_image_cfg().await?;
 			tag_present(cfg.video_input.bright.as_deref(), "bright")?;
 			cfg.video_input.bright = Some(v.clone());
-			publish_image(publ, &bc.set_image_cfg(&cfg).await?).await;
+			publish_image(out, &bc.set_image_cfg(&cfg).await?).await;
 		}
 		SettingCommand::ImageContrast(v) => {
 			let mut cfg = bc.get_image_cfg().await?;
 			tag_present(cfg.video_input.contrast.as_deref(), "contrast")?;
 			cfg.video_input.contrast = Some(v.clone());
-			publish_image(publ, &bc.set_image_cfg(&cfg).await?).await;
+			publish_image(out, &bc.set_image_cfg(&cfg).await?).await;
 		}
 		SettingCommand::ImageSaturation(v) => {
 			let mut cfg = bc.get_image_cfg().await?;
 			tag_present(cfg.video_input.saturation.as_deref(), "saturation")?;
 			cfg.video_input.saturation = Some(v.clone());
-			publish_image(publ, &bc.set_image_cfg(&cfg).await?).await;
+			publish_image(out, &bc.set_image_cfg(&cfg).await?).await;
 		}
 		SettingCommand::ImageHue(v) => {
 			let mut cfg = bc.get_image_cfg().await?;
 			tag_present(cfg.video_input.hue.as_deref(), "hue")?;
 			cfg.video_input.hue = Some(v.clone());
-			publish_image(publ, &bc.set_image_cfg(&cfg).await?).await;
+			publish_image(out, &bc.set_image_cfg(&cfg).await?).await;
 		}
 		SettingCommand::ImageSharpen(v) => {
 			let mut cfg = bc.get_image_cfg().await?;
 			tag_present(cfg.video_input.sharpen.as_deref(), "sharpen")?;
 			cfg.video_input.sharpen = Some(v.clone());
-			publish_image(publ, &bc.set_image_cfg(&cfg).await?).await;
+			publish_image(out, &bc.set_image_cfg(&cfg).await?).await;
 		}
 		SettingCommand::ImageDayNight(mode) => {
 			let mut cfg = bc.get_image_cfg().await?;
 			tag_present(cfg.video_input.day_night.as_deref(), "dayNight")?;
 			cfg.video_input.day_night = Some(mode.as_text().to_string());
-			publish_image(publ, &bc.set_image_cfg(&cfg).await?).await;
+			publish_image(out, &bc.set_image_cfg(&cfg).await?).await;
 		}
 		// ── osd (44 / 45) ───────────────────────────────────────────────
 		SettingCommand::OsdDatetimeEnable(on) => {
 			let mut cfg = bc.get_osd_cfg().await?;
 			tag_present(cfg.datetime.enable.as_deref(), "enable")?;
 			cfg.datetime.enable = Some(bit(*on).to_string());
-			publish_osd(publ, &bc.set_osd_cfg(&cfg).await?).await;
+			publish_osd(out, &bc.set_osd_cfg(&cfg).await?).await;
 		}
 		SettingCommand::OsdNameEnable(on) => {
 			let mut cfg = bc.get_osd_cfg().await?;
@@ -1124,7 +1450,7 @@ pub(crate) async fn apply_setting(
 			tag_present(block.enable.as_deref(), "enable")?;
 			block.enable = Some(bit(*on).to_string());
 			cfg.channel_name = Some(block);
-			publish_osd(publ, &bc.set_osd_cfg(&cfg).await?).await;
+			publish_osd(out, &bc.set_osd_cfg(&cfg).await?).await;
 		}
 		SettingCommand::OsdName(name) => {
 			let mut cfg = bc.get_osd_cfg().await?;
@@ -1138,7 +1464,7 @@ pub(crate) async fn apply_setting(
 			tag_present(block.name.as_deref(), "name")?;
 			block.name = Some(name.clone());
 			cfg.channel_name = Some(block);
-			publish_osd(publ, &bc.set_osd_cfg(&cfg).await?).await;
+			publish_osd(out, &bc.set_osd_cfg(&cfg).await?).await;
 		}
 		SettingCommand::OsdWatermark(on) => {
 			let mut cfg = bc.get_osd_cfg().await?;
@@ -1152,20 +1478,20 @@ pub(crate) async fn apply_setting(
 			tag_present(block.en_watermark.as_deref(), "enWatermark")?;
 			block.en_watermark = Some(bit(*on).to_string());
 			cfg.channel_name = Some(block);
-			publish_osd(publ, &bc.set_osd_cfg(&cfg).await?).await;
+			publish_osd(out, &bc.set_osd_cfg(&cfg).await?).await;
 		}
 		// ── motion (46 / 47) ─────────────────────────────────────────
 		SettingCommand::MotionEnable(on) => {
 			let mut cfg = bc.get_motion_cfg().await?;
 			tag_present(cfg.enable(), "enable")?;
 			cfg.set_enable(bit(*on));
-			publish_motion(publ, &bc.set_motion_cfg(&cfg).await?).await;
+			publish_motion(out, &bc.set_motion_cfg(&cfg).await?).await;
 		}
 		SettingCommand::MotionSensitivity(v) => {
 			let mut cfg = bc.get_motion_cfg().await?;
 			tag_present(cfg.sensitivity(), "sensitivity")?;
 			cfg.set_sensitivity(v.clone());
-			publish_motion(publ, &bc.set_motion_cfg(&cfg).await?).await;
+			publish_motion(out, &bc.set_motion_cfg(&cfg).await?).await;
 		}
 		// ── PIR: the sensitivity only (the switch stays on control/pir)
 		SettingCommand::PirSensitivity(v) => {
@@ -1192,7 +1518,7 @@ pub(crate) async fn apply_setting(
 			bc.set_pirstate(cfg).await?;
 			// Re-read: what the hardware kept is what gets published.
 			let after = bc.get_pirstate().await?;
-			publish_pir(publ, &after).await;
+			publish_pir(out, &after).await;
 		}
 		// ── PIR: the rest time between two alarms (same carrier, 212/213)
 		SettingCommand::PirInterval(v) => {
@@ -1203,11 +1529,13 @@ pub(crate) async fn apply_setting(
 			// `status/pir/reason` says so instead of a mute failure.
 			tag_present_opt(&cfg.interval, "interval")?;
 			cfg.interval = Some(v.parse::<u32>().map_err(|_| {
-				Error::Usage(format!("<interval> must be a whole number of seconds, got {v}"))
+				Error::Usage(format!(
+					"<interval> must be a whole number of seconds, got {v}"
+				))
 			})?);
 			bc.set_pirstate(cfg).await?;
 			let after = bc.get_pirstate().await?;
-			publish_pir(publ, &after).await;
+			publish_pir(out, &after).await;
 			warn_if_ignored(
 				"interval",
 				&v,
@@ -1219,26 +1547,26 @@ pub(crate) async fn apply_setting(
 			let mut cfg = bc.get_ntp().await?;
 			tag_present(cfg.enable.as_deref(), "enable")?;
 			cfg.enable = Some(bit(*on).to_string());
-			publish_ntp(publ, &bc.set_ntp(&cfg).await?).await;
+			publish_ntp(out, &bc.set_ntp(&cfg).await?).await;
 		}
 		SettingCommand::NtpServer(host) => {
 			let mut cfg = bc.get_ntp().await?;
 			tag_present(cfg.server.as_deref(), "server")?;
 			cfg.server = Some(host.clone());
-			publish_ntp(publ, &bc.set_ntp(&cfg).await?).await;
+			publish_ntp(out, &bc.set_ntp(&cfg).await?).await;
 		}
 		SettingCommand::NtpInterval(v) => {
 			let mut cfg = bc.get_ntp().await?;
 			tag_present(cfg.synchronize_interval.as_deref(), "synchronizeInterval")?;
 			cfg.synchronize_interval = Some(v.clone());
-			publish_ntp(publ, &bc.set_ntp(&cfg).await?).await;
+			publish_ntp(out, &bc.set_ntp(&cfg).await?).await;
 		}
 		// ── daylight saving (106 / 107) ─────────────────────────────────────
 		SettingCommand::DstEnable(on) => {
 			let mut cfg = bc.get_dst().await?;
 			tag_present_opt(&cfg.enable, "enable")?;
 			cfg.enable = Some(u32::from(*on));
-			publish_dst(publ, &bc.set_dst(&cfg).await?).await;
+			publish_dst(out, &bc.set_dst(&cfg).await?).await;
 		}
 		SettingCommand::DstOffset(v) => {
 			let mut cfg = bc.get_dst().await?;
@@ -1246,59 +1574,60 @@ pub(crate) async fn apply_setting(
 			cfg.offset = Some(v.parse::<i32>().map_err(|_| {
 				Error::Usage(format!("<offset> must be a whole number of hours, got {v}"))
 			})?);
-			publish_dst(publ, &bc.set_dst(&cfg).await?).await;
+			publish_dst(out, &bc.set_dst(&cfg).await?).await;
 		}
 		// ── auto reboot (101 / 100) ─────────────────────────────────────────────
 		SettingCommand::AutoRebootEnable(on) => {
 			let mut cfg = bc.get_auto_reboot().await?;
 			tag_present(cfg.enable.as_deref(), "enable")?;
 			cfg.enable = Some(bit(*on).to_string());
-			publish_auto_reboot(publ, &bc.set_auto_reboot(&cfg).await?).await;
+			publish_auto_reboot(out, &bc.set_auto_reboot(&cfg).await?).await;
 		}
 		SettingCommand::AutoRebootWeekday(d) => {
 			let mut cfg = bc.get_auto_reboot().await?;
 			tag_present(cfg.week_day.as_deref(), "weekDay")?;
 			cfg.week_day = Some(d.as_text().to_string());
-			publish_auto_reboot(publ, &bc.set_auto_reboot(&cfg).await?).await;
+			publish_auto_reboot(out, &bc.set_auto_reboot(&cfg).await?).await;
 		}
 		SettingCommand::AutoRebootHour(v) => {
 			let mut cfg = bc.get_auto_reboot().await?;
 			tag_present(cfg.hour.as_deref(), "hour")?;
 			cfg.hour = Some(v.clone());
-			publish_auto_reboot(publ, &bc.set_auto_reboot(&cfg).await?).await;
+			publish_auto_reboot(out, &bc.set_auto_reboot(&cfg).await?).await;
 		}
 		SettingCommand::AutoRebootMinute(v) => {
 			let mut cfg = bc.get_auto_reboot().await?;
 			tag_present(cfg.minute.as_deref(), "minute")?;
 			cfg.minute = Some(v.clone());
-			publish_auto_reboot(publ, &bc.set_auto_reboot(&cfg).await?).await;
+			publish_auto_reboot(out, &bc.set_auto_reboot(&cfg).await?).await;
 		}
 		// ── system (104 / 105) ──────────────────────────────────────────────────
 		SettingCommand::GeneralOsdFormat(f) => {
 			let mut cfg = bc.get_general().await?;
 			tag_present(cfg.osd_format.as_deref(), "osdFormat")?;
 			cfg.osd_format = Some(f.as_text().to_string());
-			publish_general(publ, &bc.set_general(&cfg).await?).await;
+			publish_general(out, &bc.set_general(&cfg).await?).await;
 		}
 		SettingCommand::GeneralTimeFormat(v) => {
 			let mut cfg = bc.get_general().await?;
 			tag_present_opt(&cfg.time_format, "timeFormat")?;
-			cfg.time_format = Some(v.parse::<u8>().map_err(|_| {
-				Error::Usage(format!("<timeFormat> must be 0 or 1, got {v}"))
-			})?);
-			publish_general(publ, &bc.set_general(&cfg).await?).await;
+			cfg.time_format = Some(
+				v.parse::<u8>()
+					.map_err(|_| Error::Usage(format!("<timeFormat> must be 0 or 1, got {v}")))?,
+			);
+			publish_general(out, &bc.set_general(&cfg).await?).await;
 		}
 		SettingCommand::GeneralLanguage(v) => {
 			let mut cfg = bc.get_general().await?;
 			tag_present(cfg.language.as_deref(), "language")?;
 			cfg.language = Some(v.clone());
-			publish_general(publ, &bc.set_general(&cfg).await?).await;
+			publish_general(out, &bc.set_general(&cfg).await?).await;
 		}
 		SettingCommand::GeneralDeviceName(v) => {
 			let mut cfg = bc.get_general().await?;
 			tag_present(cfg.device_name.as_deref(), "deviceName")?;
 			cfg.device_name = Some(v.clone());
-			publish_general(publ, &bc.set_general(&cfg).await?).await;
+			publish_general(out, &bc.set_general(&cfg).await?).await;
 		}
 		// ── chime ───────────────────────────────────────────────────────────────
 		SettingCommand::ChimeRing { chime_id, music_id } => {
@@ -1344,7 +1673,7 @@ pub(crate) async fn apply_setting(
 			params.vol_level = Some(v.clone());
 			let reread = bc.set_ding_dong_cfg(&cfg).await?;
 			// It is the re-read that gets published, like every other leaf.
-			publish_chime(publ, &reread).await;
+			publish_chime(out, &reread).await;
 			warn_if_ignored(
 				"volLevel",
 				&v,
@@ -1428,14 +1757,20 @@ mod tests {
 				.to_string(),
 		};
 		let cause = super::cause(&err);
-		assert!(cause.contains("400"), "the code stays in the sentence: {cause}");
+		assert!(
+			cause.contains("400"),
+			"the code stays in the sentence: {cause}"
+		);
 		assert!(
 			cause.contains("cmd not support"),
 			"the camera has to be readable in the reason: {cause}"
 		);
 
 		let published = bairelay_mqtt::status::publishable_reason(&cause);
-		assert!(!published.contains('<'), "no tag goes to the broker: {published}");
+		assert!(
+			!published.contains('<'),
+			"no tag goes to the broker: {published}"
+		);
 		assert!(
 			published.chars().count() <= 160,
 			"the line stays bounded: {} characters",

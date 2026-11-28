@@ -173,6 +173,136 @@ Both read first, rewrite only what you named, and print the values the camera
 answered afterwards — the camera's answer, not the value you asked for. They are
 the renamed `reglages-audio` / `reglages-carillon`; see the migration table.
 
+### `bairelay settings`: the whole engine, without a broker
+
+`audio-settings` and `chime-settings` each cover one block. `bairelay settings`
+drives the **same engine** over every family this document lists:
+
+```
+bairelay settings -c config.toml Porche image osd      # read two blocks
+bairelay settings -c config.toml Porche all            # read the catalogue
+bairelay settings -c config.toml Porche --set image.bright=130
+bairelay settings -c config.toml Porche --set ntp.enable=on --set ntp.server=ntp.pool.org
+```
+
+It prints, per family, the leaves the camera re-read, the whole block as the
+camera answered it, the refusal reason when there is one, and the same four
+writability verdicts `status/{family}/availability` carries — because it *is*
+the same code: the engine hands its leaves to a sink, and this command gives it
+a buffer where the bridge gives it the broker. Nothing is published to MQTT by
+this command; a printed leaf is the leaf the bridge would have retained.
+
+Read it as a diagnostic, not as a second control path — the value shown is what
+the camera kept, and a write whose `asked` and `camera holds` differ is a
+firmware that acked 200 and ignored the write.
+
+Three things are refused **before the camera is woken**, because on a battery
+camera an argument typo must not cost a radio command: an unknown family, an
+unknown leaf, and a value outside the protocol bounds. The bounds are checked by
+`SettingCommand::parse`, the same validator the `control/{family}/{leaf}` topic
+uses, so the command line and Home Assistant cannot disagree about whether a
+sensitivity of 60 is legal.
+
+`all` reads every family in the order a `query/settings` burst does, and the
+report ends with the number of radio commands the pass cost — `chime` alone is
+five. The op deadline scales with that number rather than staying at the 30 s
+request/response default: cutting a fifteen-block tour off mid-way would report
+"timeout" for blocks the camera had already answered.
+
+### Read-only diagnostics around the settings
+
+```
+bairelay ir-led driveway auto      # night-vision LEDs: auto / on / off
+bairelay time driveway             # the clock and zone the camera holds
+bairelay link driveway             # LAN / Wi-Fi spelling, verbatim
+bairelay support driveway --json   # the <Support> hardware block, all ~40 flags
+bairelay streams driveway          # encode tables and the values they accept
+bairelay zoom driveway             # PTZ zoom/focus position and bounds
+```
+
+`time` is the reading `set-time` never gave: a camera whose clock was never set
+prints a factory date, and this says `never set` instead of printing that date
+as though it were now. `streams` prints the tables of accepted framerates and
+bitrates, which is the only local way to see why a resolution request was
+refused. `zoom` reports the camera's own positions and bounds, not a percentage
+— `ptz zoom` takes the normalised 0.0–1.0 form, and a model whose `zoomMax` is
+not 100 would be misreported by a percentage.
+
+### Capabilities the core has and the Reolink CLI does not expose
+
+Four more commands read (or in one case rewrite) blocks that the Baichuan core
+speaks but the official Reolink CLI never sends. They are here because the
+capability is in the firmware, not because a competing CLI has a word for it.
+All four need the concrete `BcCamera` and are intercepted in `run_support` before
+the `CameraDriver` seam, like `settings`, `time`, `zoom` and `streams`.
+
+```
+bairelay email driveway                # the camera's own SMTP mailer, read
+bairelay email driveway --server HOST --port 465 --ssl 1 --user LOGIN
+bairelay email driveway --to a@x.com --to b@x.com
+bairelay email driveway --clear-recipients
+bairelay email driveway --schedule on  # or off, or always
+bairelay email driveway --test         # the camera sends one message now
+bairelay light-schedule driveway       # the floodlight plan, read-only
+bairelay uid driveway                  # the camera's Baichuan uid
+bairelay ping driveway                 # protocol round trip, in ms
+```
+
+**`email`** drives the `<Email>` block (cmd 42 / 43) that makes the camera deliver
+alerts by itself, with no broker and no cloud in the path, plus the `<EmailTask>`
+switch and day plan (cmd 216 / 217) that decides *when* it may. Three things about
+it are deliberate:
+
+- **The `<password>` is never printed.** The block carries the SMTP credential in
+  clear, so a read reports `password: (set, not shown)` and the JSON carries
+  `password_set` and no `password` key. The value appears in no log line either,
+  including at `debug`, because that is the log an operator pastes into a bug
+  report. A read cannot prove the credential is unset: a firmware that does not
+  echo the tag leaves an empty `<password>`, which is why the report says
+  `(none in the reply: unset, or this firmware does not echo it)` rather than
+  `unset`.
+- **The day plan survives the switch.** The core's own `email_on()` / `email_off()`
+  helpers send a `<EmailTask>` with no `<ScheduleList>`, which clears the camera's
+  plan as a side effect of what looks like a flip of a boolean. So the command
+  reads the block, changes `enable` alone, and sends back the `<ScheduleList>` it
+  read. If cmd 217 did not answer, it refuses `--schedule on|off` outright rather
+  than writing a block with no plan: losing a plan nobody asked to lose is worse
+  than a refused command. `--schedule always` is the one form that does replace
+  the plan, because that is what asking for `always` means.
+- **`--test` is reported as accepted, not as delivered.** cmd 141 asks the camera
+  to run an SMTP handshake and report whether its own send worked; neither the
+  camera nor this bridge can see the message arrive. The report says
+  `test accepted by camera (not proof of delivery)`.
+
+`--password-stdin` exists so the credential need not sit in a shell history or
+`ps` output, and it is resolved *before* the connection is opened: a prompt
+answered after the camera has been woken is a prompt answered against an open
+wake window. `--clear-recipients` is separate from `--to` because clap cannot tell
+"no `--to`" from "`--to` with nothing" — an absent repeatable flag is an empty
+`Vec` — and "leave the three slots alone" versus "empty them" is the whole meaning
+of the field.
+
+**`light-schedule`** is read-only, and stays that way. The core models
+`<FloodlightScheduleList>` as `maxNum` alone: it parses how many entries the
+firmware *allows*, not the entries themselves. Writing the block back would send a
+`maxNum` with no entries and could clear a plan the operator never mentioned. The
+command therefore prints what the camera said, including the caveat next to the
+number so `maxNum: 32` cannot be read as "32 plans configured", and carries the
+whole block as JSON so a tag this build never named still reaches the operator.
+
+**`uid`** prints the Baichuan uid — the identifier the cloud addresses, and the
+value `[[cameras]] uid = "..."` takes. `version` already prints model, firmware and
+serial; the uid is what you need when a camera is being added by cloud rather than
+by IP. Nothing about it is logged at info level; it appears only in the output of
+the command that was asked for it.
+
+**`ping`** is the protocol's own ping (cmd 93), not an HTTP or TCP reachability
+check. That difference matters on a battery camera: the Reolink CLI's `ping` asks
+whether a device answers a connection, which is the wrong question when the point
+is whether the Baichuan session layer responds and how long it takes. The deadline
+here is longer than the request/response default, because the usual reason to run
+it is a camera that is on its way up.
+
 ## Stream selection
 
 `stream` in a camera block (`none | all | main | sub | extern`, default `all`)
