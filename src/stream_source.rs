@@ -951,7 +951,7 @@ pub struct PacedFrame {
 	pub duration: Duration,
 	/// When the frame entered the pacer queue. Carried to the exit so the
 	/// pacer can log how long each frame actually waited (see
-	/// [`media_pacer_task`]'s debug line) — the deliberate buffer plus the
+	/// `media_pacer_task`'s debug line) — the deliberate buffer plus the
 	/// queue depth is exactly what an operator has to measure before
 	/// turning the latency knobs down.
 	pub queued_at: tokio::time::Instant,

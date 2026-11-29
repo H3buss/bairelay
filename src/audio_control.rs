@@ -65,7 +65,7 @@ pub struct Report {
 	/// emitted: a replay, i.e. a held waveform sample, i.e. a click.
 	pub seam_replays: usize,
 	/// Samples **held** in the stream the loudspeaker gets, landing exactly on a
-	/// block boundary (see [`count_holds`]): a value played twice where the
+	/// block boundary (see `count_holds`): a value played twice where the
 	/// waveform wanted to move. This is the artifact the ear hears, counted on
 	/// the played stream rather than as an error against the input, and it can
 	/// only be invented by the block framing.
@@ -339,7 +339,7 @@ pub struct Jitter {
 	pub absolute_late_steps: usize,
 	/// Total of the third strategy — the schedule `talk()`/`talk_stream()` now
 	/// run, with a re-anchor allowed only when more than one payload behind —
-	/// **excluding** the [`STALL_MS`] producer stall injected mid-run.
+	/// **excluding** the `STALL_MS` producer stall injected mid-run.
 	pub scheduled_total_ms: f64,
 	/// How many times that schedule had to re-anchor (1 is the expected answer:
 	/// the injected stall, and nothing else).

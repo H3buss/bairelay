@@ -15,14 +15,14 @@
 //!
 //! # The four rules, and why tests lock them
 //!
-//! 1. **One wake = one burst.** The guard ([`BurstGuard`]`) refuses a second
-//!    burst while the first one runs *and* for [`GUARD_WINDOW`] after
+//! 1. **One wake = one burst.** The guard (`BurstGuard`) refuses a second
+//!    burst while the first one runs *and* for `GUARD_WINDOW` after
 //!    it. Three sources can announce the same wake (the session, the
 //!    webhook, the push): without this, one would pay three bursts at once.
 //! 2. **Never periodic.** This module has no `interval` and no cadencing `sleep`:
-//!    the memory of [`crate::family_state::proven_families`] is what publishes the
+//!    the memory of `proven_families` (see `crate::family_state`) is what publishes the
 //!    discovery without radio. The module's only `sleep` is the session-wait probe
-//!    ([`await_session`]), bounded, which emits no command at all.
+//!    (`await_session`), bounded, which emits no command at all.
 //!
 //!    Exactly one caller is not a wake the camera took: [`crate::startup_wake`],
 //!    with `Wake::Startup`. It wakes nothing - it reads the families the memory
@@ -40,8 +40,8 @@
 //!    opened by **another process** — subscriber counts are in-process — so
 //!    anything that takes the camera from outside this binary is not held off
 //!    by this rule, and no code here pretends otherwise.
-//! 4. **A high bound on commands, logged.** [`COMMAND_BUDGET`] is the
-//!    maximum spend of a burst, evaluated before leaving ([`build_plan`])
+//! 4. **A high bound on commands, logged.** `COMMAND_BUDGET` is the
+//!    maximum spend of a burst, evaluated before leaving (`build_plan`)
 //!    and written in the log together with what it dropped. An expensive family
 //!    (`chime`, five commands) cannot eat the whole window unnoticed.
 //!
@@ -49,11 +49,11 @@
 //!
 //! Two refusals, and they do not look alike.
 //!
-//! * **The camera answered nothing** ([`Verdict::Unknown`]: no session,
+//! * **The camera answered nothing** (`Verdict::Unknown`: no session,
 //!   unreachable): the burst stops **on the spot**, the families already read
 //!   stay published, and the lock is returned — insisting on a camera that does
 //!   not answer is not paid for twice.
-//! * **The camera answered "no"** ([`Verdict::Transient`]: a `400`, a
+//! * **The camera answered "no"** (`Verdict::Transient`: a `400`, a
 //!   deadline, an unusable block): the burst **continues**. Measured on 13 November on
 //!   this doorbell: `image` (26), `osd` (44), `motion` (46) and `mask` (52)
 //!   return `400` even with the camera **properly awake**, while battery (253),
@@ -63,19 +63,19 @@
 //!   the tour dead at four commands out of eight, `chime` never reached.
 //!
 //! Two guard-rails keep that "continue" from turning into waste: two
-//! **consecutive** refusals return the session ([`MAX_CONSECUTIVE_REFUSALS`]) — a camera
+//! **consecutive** refusals return the session (`MAX_CONSECUTIVE_REFUSALS`) — a camera
 //! that says no twice in a row probably will not say anything better — and a
-//! family refused on [`FAMILY_MAX_REFUSALS`] wakes in a row leaves the plan
-//! ([`BurstGuard::family_saturated`]): one does not buy the same closed
+//! family refused on `FAMILY_MAX_REFUSALS` wakes in a row leaves the plan
+//! (`BurstGuard::family_saturated`): one does not buy the same closed
 //! door a hundred times. The reason for each refusal stays published by
-//! [`crate::settings::read_family`] itself.
+//! `crate::settings::read_family` itself.
 //!
 //! # The memory of families
 //!
 //! The burst guesses no family: it re-reads the ones whose writability was
 //! **already proven** ([`crate::family_state`]), and writes that memory
 //! **only once** per burst — a single call to
-//! [`CameraHandle::mark_families_read`] at the end of the burst, which is the only
+//! `CameraHandle::mark_families_read` at the end of the burst, which is the only
 //! path that touches the disk.
 
 use std::collections::HashMap;

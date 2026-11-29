@@ -153,7 +153,8 @@ pub fn clone_user_action(a: &Option<cli::UserAction>) -> anyhow::Result<oneshot:
 	Ok(action)
 }
 
-/// Translate [`cli::EmailFlags`] into the oneshot [`email_cmd::Edit`].
+/// Translate [`crate::cli::EmailFlags`] into the oneshot
+/// [`crate::oneshot::email_cmd::Edit`].
 ///
 /// The credential is resolved here, before the connection is made: `resolve` may
 /// block on a terminal prompt, and a prompt that appears after the camera has been

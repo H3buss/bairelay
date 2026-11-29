@@ -4,9 +4,9 @@
 //! neither the configured cameras nor the read engine. So the binary installs an
 //! observer ([`bairelay_wake_server::set_observer`]) and this module drains what
 //! the observer hands over, one announcement at a time, into the guarded read of
-//! [`crate::polling`].
+//! `crate::polling`.
 //!
-//! Before this module existed the engine in [`crate::polling`] was complete and
+//! Before this module existed the engine in `crate::polling` was complete and
 //! had no caller: the packets meant to feed it were classified "bad packet" on the
 //! registration port and dropped. A battery camera that woke by itself went back to
 //! sleep with its battery level and its settings unread, and the log said nothing,
@@ -18,7 +18,7 @@
 //!   lock of a camera that already announced itself, which is the same gesture
 //!   the read burst makes, and no more: no session is opened here, no setting is
 //!   read. The one thing it puts on the network is the button press itself,
-//!   published through [`crate::camera_tasks::report_doorbell_press`] so that it
+//!   published through `crate::camera_tasks::report_doorbell_press` so that it
 //!   shares the dedupe window of every other press source. The session's own alarm
 //!   listener does the reading, because it already holds that session's channel.
 //! - it cannot fill memory. The hand-off is an unbounded channel so the observer,

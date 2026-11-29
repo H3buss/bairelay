@@ -10,19 +10,23 @@
 //!
 //! # What the scan does
 //!
-//! Broadcast the protocol's *any-camera* discovery request ([`UdpXml::C2dS`],
+//! Broadcast the protocol's *any-camera* discovery request
+//! ([`bairelay_neolink_core::bcudp::xml::UdpXml::C2dS`],
 //! documented in `crates/core/src/bcudp/xml.rs` as "Discovery of any client", sent to
 //! port 2015), listen for the configured window, and treat every answer that names a
 //! camera as a camera: address = where the answer came from, credentials = the pair
 //! written in the block, `discovery = "local"` — because the only thing an answer to a
 //! LAN broadcast proves is that the camera is on this LAN, and `local` is also the one
-//! scope that keeps the UID at home (see [`crate::config::uid_travels_beyond_local`]).
+//! scope that keeps the UID at home (see `uid_travels_beyond_local` in `config`).
 //!
 //! The broadcast destinations and the socket are the ones the discovery code already
-//! uses ([`broadcast_destinations`], [`broadcast_socket`], both taken from
+//! uses ([`bairelay_neolink_core::bc_protocol::broadcast_destinations`],
+//! [`bairelay_neolink_core::bc_protocol::broadcast_socket`], both taken from
 //! `Discoverer::local`'s own helpers) rather than a second implementation of "how do I
-//! reach my LAN". The framing helpers are the wake server's ([`encode_discovery`],
-//! [`decode_discovery`], [`payload_uid`]), which already bounds the UID field a hostile
+//! reach my LAN". The framing helpers are the wake server's
+//! ([`bairelay_wake_server::packet::encode_discovery`],
+//! [`bairelay_wake_server::packet::decode_discovery`],
+//! [`bairelay_wake_server::packet::payload_uid`]), which already bounds the UID field a hostile
 //! peer could stuff with kilobytes.
 //!
 //! # Why `C2D_S` and not the packet the project normally sends
@@ -63,7 +67,8 @@
 //!
 //! # Off means off
 //!
-//! With no `[startup_discovery]` table, or with `enable = false`, [`adopt`] returns the
+//! With no `[startup_discovery]` table, or with `enable = false`,
+//! [`crate::startup_discovery::adopt`] returns the
 //! configuration it was handed without touching it: no socket is opened, no datagram is
 //! sent, no task is spawned. That is not only politeness — a LAN broadcast is a wake-up
 //! call that a battery camera pays for in battery, so it happens when it was asked for

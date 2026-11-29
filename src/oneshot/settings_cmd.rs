@@ -10,7 +10,7 @@
 //! CLI — a `--bright 130` that rebuilt `<VideoInput>` from scratch — would put a
 //! path next to the careful one that amputates blocks and lies about success. So
 //! this command does not implement any protocol logic: it drives the same engine,
-//! with a [`crate::settings::Sink`] that buffers instead of publishing.
+//! with a `crate::settings::Sink` that buffers instead of publishing.
 //!
 //! The consequence is worth stating plainly: **a leaf printed here is the leaf the
 //! bridge would have retained**, because the code that produced it is the same.
@@ -163,7 +163,7 @@ impl Request {
 	}
 
 	/// The nominal radio cost of this pass, the same accounting the wake burst
-	/// uses ([`crate::burst::cost`]) plus two commands per write (the SET and the
+	/// uses (`crate::burst::cost`) plus two commands per write (the SET and the
 	/// re-read that follows it). `Ai` costs nothing: it is a verdict, not a read.
 	///
 	/// "Nominal" is doing real work here: a family the camera refuses once is

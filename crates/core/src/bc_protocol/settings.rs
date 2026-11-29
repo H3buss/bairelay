@@ -217,7 +217,7 @@ impl BcCamera {
 
 	/// A read request **hand-built**, for the forensics of the `400`s.
 	///
-	/// [`raw_get`](Self::raw_get) has one shape only: a 24-byte
+	/// `Self::raw_get` has one shape only: a 24-byte
 	/// header, no extension and no body. When a family refuses, that single
 	/// shape is the only variable we ever varied — that is to say
 	/// none. This probe varies precisely what had never been measured:

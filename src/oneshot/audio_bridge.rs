@@ -99,7 +99,7 @@ const OP_BUDGET: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// Default silence that ends a talk session.
 pub const DEFAULT_IDLE: Duration = Duration::from_secs(2);
 
-/// Op deadline for the bridge (see [`OP_BUDGET`]).
+/// Op deadline for the bridge (see `OP_BUDGET`).
 pub fn op_timeout() -> Duration {
 	OP_BUDGET
 }
@@ -575,7 +575,7 @@ pub async fn run(
 	})
 }
 
-/// Trait-object route, mirroring [`crate::oneshot::talk_abilite`] and
+/// Trait-object route, mirroring [`crate::oneshot::talk_capability`] and
 /// [`super::talk`]: no talk surface exists on [`CameraDriver`].
 pub async fn run_via_driver(_cam: &dyn CameraDriver) -> Result<Outcome> {
 	anyhow::bail!("audio-bridge requires a concrete BcCamera; not supported through CameraDriver");

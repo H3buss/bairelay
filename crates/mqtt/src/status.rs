@@ -419,7 +419,7 @@ const REASON_FORBIDDEN: [&str; 6] = [
 ];
 
 /// Puts a refusal reason in a state fit to be retained on the broker: one
-/// single line, no XML tag, no secret, bounded to [`REASON_MAX`] characters.
+/// single line, no XML tag, no secret, bounded to `REASON_MAX` characters.
 ///
 /// The tags are replaced by french guillemets and not deleted:
 /// `this camera's reply has no <OsdChannelName> tag` is precisely

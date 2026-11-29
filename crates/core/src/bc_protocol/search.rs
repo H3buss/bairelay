@@ -301,7 +301,7 @@ impl BcCamera {
 	/// This is not a second file listing. The msg 14/15/16 search answers
 	/// with **files**; this answers with the alarm windows **inside** those
 	/// files, each with its own class and its own start/end. Join the two on
-	/// [`AlarmVideoWindow::file_name`].
+	/// `AlarmVideoWindow::file_name`.
 	///
 	/// `start` and `end` must share a calendar day (the firmware answers a
 	/// wider window with the start day only, silently). Every argument is

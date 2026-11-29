@@ -102,7 +102,7 @@ impl BcCamera {
 	///
 	/// A non-200 is an [`Error::CameraServiceUnavailable`] — a refusal is an
 	/// answer, not a state of the card. A 200 is mapped to
-	/// [`HddInfoAnswer`] rather than collapsed into "a list of zero volumes":
+	/// `HddInfoAnswer` rather than collapsed into "a list of zero volumes":
 	/// *"no card mounted"* (`Volumes([])`), *"answered but I could not read
 	/// it"* (`NoCarrier`) and *"answered with nothing"* (`NoPayload`) are
 	/// three different sentences, and the operator needs the right one.

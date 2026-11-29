@@ -233,7 +233,7 @@ pub struct EmailFlags {
 	/// written as given and never converted.
 	#[arg(long = "interval", value_name = "N")]
 	pub interval: Option<u32>,
-	/// <EmailTask><enable> — the schedule switch. Omitting it writes the schedule
+	/// `<EmailTask><enable>` — the schedule switch. Omitting it writes the schedule
 	/// not at all, which is the safe default on a camera with windows configured.
 	#[arg(long = "schedule", value_name = "on|off|always")]
 	#[arg(value_enum)]

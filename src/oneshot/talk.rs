@@ -347,7 +347,7 @@ fn summarise_configs(configs: &[&AudioConfig]) -> String {
 		.join(", ")
 }
 
-/// Trait-object route, mirroring [`crate::oneshot::talk_abilite`]: the
+/// Trait-object route, mirroring [`crate::oneshot::talk_capability`]: the
 /// [`CameraDriver`] trait has no talk surface at all, so this command needs the
 /// concrete handle.
 pub async fn run_via_driver(_cam: &dyn CameraDriver) -> Result<Outcome> {

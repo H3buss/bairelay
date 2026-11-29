@@ -19,7 +19,7 @@
 //!
 //! # Where the leaves go
 //!
-//! The engine never talks to a broker. It hands its leaves to a [`Sink`], which is
+//! The engine never talks to a broker. It hands its leaves to a `Sink`, which is
 //! either the retained MQTT publisher (the bridge) or a buffer (the `settings`
 //! one-shot command). One implementation of the read-modify-write law therefore
 //! serves both halves of the bridge: a value the CLI prints is the value the

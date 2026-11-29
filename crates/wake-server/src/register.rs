@@ -37,7 +37,7 @@ const WAKE_BURST_INTERVAL: Duration = Duration::from_millis(100);
 static OBSERVER: std::sync::OnceLock<std::sync::Arc<dyn Fn(Announcement) + Send + Sync + 'static>> =
 	std::sync::OnceLock::new();
 
-/// Installs the announcement observer. Call once before [`run`], like the other
+/// Installs the announcement observer. Call once before `run`, like the other
 /// startup wiring. The first call wins, so a second caller cannot swap the
 /// observer out from under a running loop.
 pub fn set_observer(observer: impl Fn(Announcement) + Send + Sync + 'static) {

@@ -1253,7 +1253,7 @@ pub struct FindAlarmVideo {
 	#[serde(rename = "logicChnBitmap", skip_serializing_if = "Option::is_none")]
 	pub logic_chn_bitmap: Option<u32>,
 	/// Numeric here, and it selects the file set (`0` main, `1` sub —
-	/// measured). Not the [`BcStreamType`] vocabulary.
+	/// measured). Not the `StreamKind` vocabulary.
 	#[serde(rename = "streamType", skip_serializing_if = "Option::is_none")]
 	pub stream_type: Option<u8>,
 	/// Captures: `0`.
