@@ -383,7 +383,7 @@ pub(crate) fn cost(family: Family) -> usize {
 	}
 }
 
-/// The read rank inside the window, measured on 13 November.
+/// The read rank inside the window, measured on 13 November and re-measured on 29.
 ///
 /// The [`COMMAND_BUDGET`] bound is not the real constraint. What cuts
 /// The refusal quoted below is the payload the camera answered on the 13th; the
@@ -395,24 +395,104 @@ pub(crate) fn cost(family: Family) -> usize {
 /// the families leave in catalogue order and return the session before
 /// the ones that are of use.
 ///
-/// Three ranks, each backed by a measurement:
+/// Five ranks, each backed by a measurement:
 ///
-/// * **first, `motion` and `osd`** — the two families whose state is used every
-///   day, and the two that answer `200` in the frame shape this
-///   firmware accepts (the probe campaign of the same day);
-/// * **then everything else**, from cheapest to dearest, as before;
-/// * **last, `image`** — slot 26 returns a `<Shelter>` and not the
+/// * **first, `motion`, `osd`, `sleep` and `wifi`** — `motion` and `osd` are the
+///   two families whose state is used every day, and the two that answer `200`
+///   in the frame shape this firmware accepts (the probe campaign of 13
+///   November); `sleep` and `wifi` join them on the measurement of the 29th
+///   below, being the only two families of the catalogue whose value moves on
+///   its own;
+/// * **then the config the operator reads**, cheapest first, as before;
+/// * **then the near-static time and schedule ones** — `ntp`, `dst`,
+///   `autoreboot` — see the section below;
+/// * **then `image`** — slot 26 returns a `<Shelter>` and not the
 ///   `<VideoInput>` asked for, the read ends in a name error that
 ///   erases the values already published, and the command costs exactly what
 ///   a useful read costs. The family is not removed: it keeps its
 ///   verdict
 ///   and its reason, it simply goes after the ones that bring something
-///   back when the window closes.
+///   back when the window closes;
+/// * **last, `chime`**, behind `image` as the refusal guard already intends: it
+///   is the one family of the catalogue that costs five commands, and five of
+///   [`COMMAND_BUDGET`] for a melody is the worst price per leaf there is. The
+///   price is not a guess — [`cost`] is read off `sync_family`, branch by branch.
+///
+/// # Why `sleep` and `wifi` were promoted, and `ntp`/`dst`/`autoreboot` demoted
+///
+/// The 13 November ranks left every family but `motion`, `osd` and `image` at
+/// rank 1, so ties broke on the catalogue order of [`Family::ALL`] — and the same
+/// seven families therefore won the same commands at every single wake. The
+/// bridge log of the 29th at 03:23:42, on the owner's doorbell, says so outright:
+///
+/// ```text
+/// burst plan   families=8 skipped=6 ecartees=0 commands=8 budget=8
+/// burst stopped by the command bound  family="autoreboot" commands=8 budget=8
+/// ```
+///
+/// Replaying the sort over the fourteen candidates reproduces both lines command
+/// by command. The fourteen are all the catalogue the memory proved: the battery,
+/// which [`families_to_read`] takes out, and `ai`, which no read has ever proved,
+/// are the two missing. Sorted by the old `(rank, cost)` the plan takes `osd,
+/// motion, audio, denoise, pir, ntp, dst, autoreboot` — eight commands — and sets
+/// aside exactly six: `general, mask, sleep, wifi, image, chime`. That is the
+/// `skipped=6`. The second line is the tour, and it runs one short of the plan:
+/// frame 253 is read **before** the plan and spends one command of the same
+/// budget, so the tour pays seven plan families and turns the eighth away — which
+/// is why the log names `autoreboot` with `commands=8`.
+///
+/// Seven families read, at every wake, indefinitely: `osd, motion, audio,
+/// denoise, pir, ntp, dst`. Never read: the six set aside, plus `autoreboot`.
+/// That is the whole of what Home Assistant has been showing as `unknown` —
+/// brightness, contrast, sharpness, saturation, hue, day/night mode (`image`),
+/// the Wi-Fi signal (`wifi`), sleeping (`sleep`), the mask slots and active
+/// masking (`mask`), language and device name (`general`), the chime melody
+/// (`chime`). `ecartees=0` rules out the benign reading: not one of them is a
+/// family the burst stopped paying for. None of them is a camera refusing — they
+/// are families a catalogue order never reaches.
+///
+/// `sleep` and `wifi` are the two of those worth a command per wake, and they
+/// have to be paid for by demotion: every family promoted pushes one out. They
+/// are worth it because they are the only two whose value **moves on its own**, a
+/// radio state and a sleep state that differ from one wake to the next with no
+/// write in between to mark the change. The Wi-Fi signal had in fact already been
+/// measured on this camera — its Home Assistant statistics still carry a mean of
+/// −63 dBm and a minimum of −78 from 9 November: the sensor is not broken, it is
+/// starved.
+///
+/// `ntp`, `dst` and `autoreboot` pay for them, and the debt is small:
+///
+/// * they change when somebody changes them, this bridge is the only writer, and
+///   a write **re-reads its own family** — the dispatch calls `mark_family_read`
+///   once `apply_setting` has succeeded, which is the very moment a family turns
+///   from readable to modifiable. They are refreshed when they move;
+/// * a family the plan drops publishes **nothing**: nothing reads it, so nothing
+///   clears its retained state — only a failed read does that. Their values stay
+///   on the broker as measured; they simply stop being re-asked once per wake.
+///
+/// What is still not read is said here rather than left to be found: `general`,
+/// `mask`, `chime` and `image` stay out of the seven the tour can pay. `general`
+/// now sits in the plan at slot eight, one more than the tour reaches, so it
+/// enters the wake after anything ahead of it saturates. All four answer
+/// `query/settings`, which is the right door for a family that is not worth one
+/// second of radio per wake.
 fn rank(family: Family) -> u8 {
 	match family {
-		Family::Motion | Family::Osd => 0,
-		Family::Image => 2,
-		_ => 1,
+		// The state that moves on its own, and the two families of every day.
+		Family::Motion | Family::Osd | Family::Sleep | Family::Wifi => 0,
+		// `battery` ranks here and never spends the plan (frame 253 comes first);
+		// `ai` ranks here and costs nothing, so its rank only places its reason.
+		Family::Battery
+		| Family::Audio
+		| Family::Denoise
+		| Family::Pir
+		| Family::General
+		| Family::Mask
+		| Family::Ai => 1,
+		// Near-static, and refreshed by the write that changes them.
+		Family::Ntp | Family::Dst | Family::AutoReboot => 2,
+		Family::Image => 3,
+		Family::Chime => 4,
 	}
 }
 
@@ -1278,6 +1358,68 @@ mod tests {
 			"the four that pay off fit: {:?}",
 			plan.families
 		);
+	}
+
+	/// The measured window of the owner's doorbell, replayed. On 29 November the
+	/// bridge logged `families=8 skipped=6` and turned `autoreboot` away at every
+	/// wake: seven families read, the same seven, and `sleep` and `wifi` never
+	/// asked at all. This test is that measurement — it is what the ranks have to
+	/// keep honouring, and it fails with the 13 November ranks.
+	#[test]
+	fn sleep_and_wifi_enter_the_window_the_measured_wake_never_opened() {
+		// The fourteen candidates of that wake: the whole catalogue the memory
+		// proved, minus the battery, which [`families_to_read`] takes out, and
+		// `ai`, which no read has ever proved.
+		let candidats: Vec<Family> = Family::ALL
+			.into_iter()
+			.filter(|f| !matches!(f, Family::Battery | Family::Ai))
+			.collect();
+		assert_eq!(
+			candidats.len(),
+			14,
+			"the logged wake had fourteen candidates"
+		);
+
+		let plan = build_plan(&candidats, COMMAND_BUDGET);
+		let payees: Vec<&str> = plan.families.iter().map(|f| f.slug()).collect();
+		assert_eq!(
+			payees,
+			vec!["osd", "motion", "sleep", "wifi", "audio", "denoise", "pir", "general"],
+			"the eight the bound pays, in the order the bound pays them"
+		);
+		assert_eq!(plan.commands, COMMAND_BUDGET, "`commands=8`");
+		assert_eq!(plan.skipped, 6, "`skipped=6`");
+
+		// The tour is one shorter than the plan: frame 253 spends a command of the
+		// same budget before the plan runs, so the eighth family is the one the
+		// bound turns away and names. That family is what this wake loses. It may
+		// be a near-static one — a write re-reads it — it may not be one of the
+		// four whose value moves by itself or is used every day.
+		let perdue = plan.families[COMMAND_BUDGET - 1];
+		assert_eq!(
+			perdue.slug(),
+			"general",
+			"the bound turns the eighth family away"
+		);
+		assert!(
+			!matches!(
+				perdue,
+				Family::Sleep | Family::Wifi | Family::Motion | Family::Osd
+			),
+			"the bound turned away `{}`, which is the family this wake was for",
+			perdue.slug()
+		);
+
+		// And the three near-static ones no longer cost a command ahead of `wifi`:
+		// demoted behind every family that moves on its own, they are refreshed by
+		// the write that changes them.
+		for famille in [Family::Ntp, Family::Dst, Family::AutoReboot] {
+			assert!(
+				rank(famille) > rank(Family::Wifi),
+				"`{}` may not be paid before `wifi`",
+				famille.slug()
+			);
+		}
 	}
 
 	/// The bound is **high**: no plan exceeds it, and an expensive family at the

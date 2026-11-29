@@ -146,16 +146,27 @@ Rules, and what each one is for:
   of eight commands refused with a session of about fifteen seconds — so the
   plan is ordered by what the camera answers in time, not by the catalogue:
   `motion` and `osd` first (the two families that answer every day, in the frame
-  shape this firmware accepts), then the rest cheapest-first, `image` last (its
-  26 slot answers `<Shelter>` instead of `<VideoInput>`, which costs a retry).
+  shape this firmware accepts), with `sleep` and `wifi` beside them since the
+  29th (the only two whose value moves between two wakes with nothing written in
+  between), then the config the operator reads cheapest-first, then `ntp`, `dst`
+  and `autoreboot` — which a write re-reads anyway, and which were costing a
+  command at every wake for a value nobody had changed — then `image` (its 26
+  slot answers `<Shelter>` instead of `<VideoInput>`, which costs a retry), then
+  `chime`, which costs five commands of the eight for one melody.
+  Frame 253 is read before the plan and spends one command of the same budget,
+  so a full plan of eight families is a tour of seven.
 - **a family that refuses three wakes in a row drops out of the plan**, and two
   refusals in a row end the burst. The counts live in memory on purpose: the
   durable question ("is this family writable") is the state file's job, while
   "am I still paying for a read this camera keeps refusing" is a per-session
   question, and a restart reopening the three attempts is exactly what a restart
   should mean.
-- **battery is asked last**, and only after it has answered enough times to be
-  worth the command.
+- **battery is asked first**, on its own frame 253 — the one that does not wake
+  the camera — and it spends one command of the budget **before** the plan runs,
+  which is why a plan of eight families is a tour of seven. It is dropped once
+  `BATTERY_MAX_REFUSALS` wakes have gone by without an answer: a camera that
+  stopped reporting its battery stops paying for it, and a single answer puts the
+  counter back to zero.
 - the burst publishes `status/burst` with the plan, the families read, the ones
   skipped and the reason it stopped.
 - **the startup read is not a wake.** `src/startup_wake.rs` calls the burst with
@@ -1464,8 +1475,9 @@ Everything the engine reads, and where the rest of its tuning lives:
 
 The burst's numbers are **not** configuration. `GUARD_WINDOW`, `COMMAND_BUDGET`,
 `TIME_BUDGET`, `SESSION_WAIT`, `SESSION_POLL`, the three refusal limits and the
-three read ranks come from measurements on the owner's camera on 2026-11-13, and
-each is named for the measurement it encodes at its definition. A knob that
+read ranks come from measurements on the owner's camera on 2026-11-13, and the
+ranks were re-measured on 2026-11-29 against the journal of every wake; each is
+named for the measurement it encodes at its definition. A knob that
 invites a value nobody has measured is how a tuned path gets untuned; when there
 is a second camera to measure against, they become options.
 
