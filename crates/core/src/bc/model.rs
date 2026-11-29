@@ -169,6 +169,15 @@ pub const MSG_ID_GET_AUDIO_CFG: u32 = 264;
 /// Write the `<audioCfg>` block back. The firmware wants the whole block it
 /// just printed with one tag changed, not a partial block.
 pub const MSG_ID_SET_AUDIO_CFG: u32 = 265;
+/// Open a `<findAlarmVideo>` search: answered with the `fileHandle` the two
+/// follow-up commands page and close with. Captured request and reply
+/// (standalone and hub child) 2026-09-20.
+pub const MSG_ID_FIND_ALARM_VIDEO_OPEN: u32 = 272;
+/// Page one window-list out of an open `<findAlarmVideo>` search. The reply
+/// is an `<alarmVideoInfo>` whose `bFinished` ends the loop.
+pub const MSG_ID_FIND_ALARM_VIDEO_GET: u32 = 273;
+/// Release the handle of an open `<findAlarmVideo>` search.
+pub const MSG_ID_FIND_ALARM_VIDEO_CLOSE: u32 = 274;
 /// Manual Floodlight Control
 pub const MSG_ID_FLOODLIGHT_MANUAL: u32 = 288;
 /// Set Floodlight tasks xml
@@ -234,6 +243,16 @@ pub const MSG_ID_GET_DING_DONG_CFG: u32 = 486;
 /// Write one `<deviceCfg>` block back inside a `<dingdongCfg>` wrapper.
 /// Like other SETs, this firmware may swallow a truncated block silently.
 pub const MSG_ID_SET_DING_DONG_CFG: u32 = 487;
+/// Open a `<findEventLog>` search — the hub's cross-channel event list, one
+/// search naming every child at once. A standalone answers the open with an
+/// empty body. Captured on a Home Hub 2026-09-20.
+pub const MSG_ID_FIND_EVENT_LOG_OPEN: u32 = 516;
+/// Page one event-list out of an open `<findEventLog>` search. The reply is
+/// an `<eventLogInfo>` whose `bFinished` ends the loop; its `<handle>`
+/// differs from the one the search pages with and is only relayed.
+pub const MSG_ID_FIND_EVENT_LOG_GET: u32 = 517;
+/// Release the handle of an open `<findEventLog>` search.
+pub const MSG_ID_FIND_EVENT_LOG_CLOSE: u32 = 518;
 /// Read `<sleepState>`: whether the battery camera is asleep, plus its PTZ
 /// park position. Read-only — there is no documented setter, and waking or
 /// sleeping the device is done by the wake path, not by a settings write.

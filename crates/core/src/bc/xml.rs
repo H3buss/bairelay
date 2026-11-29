@@ -375,6 +375,45 @@ pub struct BcXml {
 	/// one shape, because the wire does too.
 	#[serde(default, rename = "DayRecords", skip_serializing_if = "Option::is_none")]
 	pub day_records: Option<DayRecords>,
+	/// `<findAlarmVideo>` — the msg 272/273/274 search envelope, request and
+	/// open-reply in one shape (the captures answer 272 with the same tag).
+	/// Reply rows live in [`alarm_video_info`](Self::alarm_video_info),
+	/// because the camera answers them under a **different root tag**.
+	///
+	/// **Boxed**: `BcXml` is moved whole on the stack all over this crate,
+	/// and the first unboxed version of these four blocks overflowed a test
+	/// thread — the abort surfaced in `ding_dong`, a module with nothing to
+	/// do with searches, which is how an oversized `BcXml` announces itself.
+	/// quick-xml ser/de traverses `Box` transparently, so the wire shape is
+	/// unaffected; a size assertion guards the number below.
+	#[serde(
+		default,
+		rename = "findAlarmVideo",
+		skip_serializing_if = "Option::is_none"
+	)]
+	pub find_alarm_video: Option<Box<FindAlarmVideo>>,
+	/// `<alarmVideoInfo>` — the msg 273 page reply.
+	#[serde(
+		default,
+		rename = "alarmVideoInfo",
+		skip_serializing_if = "Option::is_none"
+	)]
+	pub alarm_video_info: Option<Box<AlarmVideoInfo>>,
+	/// `<findEventLog>` — the msg 516/517/518 search envelope (open, get,
+	/// close share one tag; which fields are present says which is which).
+	#[serde(
+		default,
+		rename = "findEventLog",
+		skip_serializing_if = "Option::is_none"
+	)]
+	pub find_event_log: Option<Box<FindEventLog>>,
+	/// `<eventLogInfo>` — the msg 517 page reply.
+	#[serde(
+		default,
+		rename = "eventLogInfo",
+		skip_serializing_if = "Option::is_none"
+	)]
+	pub event_log_info: Option<Box<EventLogInfo>>,
 }
 
 impl BcXml {
@@ -1104,6 +1143,280 @@ pub struct BcDateTime {
 	/// Second, 0-59.
 	#[serde(default, rename = "second", skip_serializing_if = "Option::is_none")]
 	pub second: Option<u8>,
+}
+
+impl Clone for BcDateTime {
+	fn clone(&self) -> BcDateTime {
+		BcDateTime {
+			year: self.year,
+			month: self.month,
+			day: self.day,
+			hour: self.hour,
+			minute: self.minute,
+			second: self.second,
+		}
+	}
+}
+
+/// `<findAlarmVideo>` — the msg 272/273/274 envelope, both directions in one
+/// shape: the 272 open carries window + uid + type lists and no `file_handle`;
+/// the 273/274 get/close carry `channelId` + `file_handle` and nothing else;
+/// the 272 **reply** reuses this tag to echo `channelId` + `fileHandle`.
+///
+/// Captured 2026-09-20 on a standalone E1 Outdoor PoE and a Home Hub child
+/// (`test/fixtures/recordings/{standalone,hub}/findalarmvideo-*.xml` in the
+/// reference fixture set). The field order below is the captures' tag order;
+/// serde serialises declaration order, which is what the firmware parses.
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct FindAlarmVideo {
+	/// XML Version
+	#[serde(rename = "@version")]
+	pub version: String,
+	/// Target channel — carried in both Extension and body, as captured.
+	#[serde(rename = "channelId", skip_serializing_if = "Option::is_none")]
+	pub channel_id: Option<u8>,
+	/// The device UID. Every captured request carried one.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub uid: Option<String>,
+	/// Which logical channels of the device, as a bitmap (captures: `255`).
+	#[serde(rename = "logicChnBitmap", skip_serializing_if = "Option::is_none")]
+	pub logic_chn_bitmap: Option<u32>,
+	/// Numeric here, and it selects the file set (`0` main, `1` sub —
+	/// measured). Not the [`BcStreamType`] vocabulary.
+	#[serde(rename = "streamType", skip_serializing_if = "Option::is_none")]
+	pub stream_type: Option<u8>,
+	/// Captures: `0`.
+	#[serde(rename = "notSearchVideo", skip_serializing_if = "Option::is_none")]
+	pub not_search_video: Option<u8>,
+	/// First instant of the window (one camera-local day; the firmware
+	/// silently drops a wider window's second day).
+	#[serde(rename = "startTime", skip_serializing_if = "Option::is_none")]
+	pub start_time: Option<BcDateTime>,
+	/// Last instant of the window.
+	#[serde(rename = "endTime", skip_serializing_if = "Option::is_none")]
+	pub end_time: Option<BcDateTime>,
+	/// CSV of alarm types, comma-**and**-space separated in the captures.
+	#[serde(rename = "alarmType", skip_serializing_if = "Option::is_none")]
+	pub alarm_type: Option<String>,
+	/// The `<eventAlarmType>` item list sent beside the CSV — deliberately a
+	/// different set (see the search module's constants).
+	#[serde(rename = "eventAlarmType", skip_serializing_if = "Option::is_none")]
+	pub event_alarm_types: Option<EventAlarmTypes>,
+	/// The open's reply field: the handle 273 pages and 274 closes with.
+	#[serde(rename = "fileHandle", skip_serializing_if = "Option::is_none")]
+	pub file_handle: Option<u32>,
+}
+
+/// The `<eventAlarmType>` wrapper: repeated `<i>` items. Shared by both
+/// search families because both carry the identical shape.
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct EventAlarmTypes {
+	/// One token per `<i>`.
+	#[serde(rename = "i")]
+	pub types: Vec<String>,
+}
+
+/// `<alarmVideoInfo>` — the msg 273 page reply.
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct AlarmVideoInfo {
+	/// XML Version
+	#[serde(rename = "@version")]
+	pub version: String,
+	/// The channel the answer is for.
+	#[serde(rename = "channelId", skip_serializing_if = "Option::is_none")]
+	pub channel_id: Option<u8>,
+	/// The handle being paged — echoed.
+	#[serde(rename = "fileHandle", skip_serializing_if = "Option::is_none")]
+	pub file_handle: Option<u32>,
+	/// `1` on the last page. Present on every captured page; `None` on a
+	/// firmware nobody has seen, which the reader treats carefully rather
+	/// than as finished.
+	#[serde(rename = "bFinished", skip_serializing_if = "Option::is_none")]
+	pub finished: Option<u8>,
+	/// The windows. An absent list parses to empty.
+	#[serde(rename = "alarmVideoList")]
+	pub list: AlarmVideoList,
+}
+
+/// The `<alarmVideoList>` wrapper.
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct AlarmVideoList {
+	/// One `<alarmVideo>` per window.
+	#[serde(rename = "alarmVideo")]
+	pub rows: Vec<AlarmVideoRow>,
+}
+
+/// One `<alarmVideo>` window row. Standalone captures carry
+/// fileName/bEncrypted/alarmType/fileId/start/end; hub rows add
+/// uid/logicChn/bHasRecFile/bDeleted — hence the Option tails.
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct AlarmVideoRow {
+	/// The recording file this window lives inside.
+	#[serde(rename = "fileName", skip_serializing_if = "Option::is_none")]
+	pub file_name: Option<String>,
+	/// The child this row belongs to (hub answers are cross-device).
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub uid: Option<String>,
+	/// Logical channel inside that child.
+	#[serde(rename = "logicChn", skip_serializing_if = "Option::is_none")]
+	pub logic_chn: Option<u8>,
+	/// Whether a recording file backs the event.
+	#[serde(rename = "bHasRecFile", skip_serializing_if = "Option::is_none")]
+	pub has_rec_file: Option<u8>,
+	/// Whether the file is encrypted.
+	#[serde(rename = "bEncrypted", skip_serializing_if = "Option::is_none")]
+	pub encrypted: Option<u8>,
+	/// Whether the backing file was deleted.
+	#[serde(rename = "bDeleted", skip_serializing_if = "Option::is_none")]
+	pub deleted: Option<u8>,
+	/// Alarm class — open vocabulary, relayed verbatim.
+	#[serde(rename = "alarmType", skip_serializing_if = "Option::is_none")]
+	pub alarm_type: Option<String>,
+	/// Empty in every captured row; kept because the tag exists.
+	#[serde(rename = "fileId", skip_serializing_if = "Option::is_none")]
+	pub file_id: Option<String>,
+	/// Window start (camera wall clock).
+	#[serde(rename = "startTime", skip_serializing_if = "Option::is_none")]
+	pub start_time: Option<BcDateTime>,
+	/// Window end.
+	#[serde(rename = "endTime", skip_serializing_if = "Option::is_none")]
+	pub end_time: Option<BcDateTime>,
+}
+
+/// `<findEventLog>` — the msg 516/517/518 envelope, three shapes in one
+/// struct: the open carries the window, filters and `<devices>`; the get
+/// carries `handle` + `max_event_count`; the close carries `handle` alone;
+/// the open **reply** answers `handle` + `maxEventCount`.
+///
+/// The window is written **backwards** (later instant in `startTime`) —
+/// measured: the same window forwards answered zero rows.
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct FindEventLog {
+	/// XML Version
+	#[serde(rename = "@version")]
+	pub version: String,
+	/// Captures: `1`.
+	#[serde(rename = "logTypeBits", skip_serializing_if = "Option::is_none")]
+	pub log_type_bits: Option<u32>,
+	/// Captures: `1`.
+	#[serde(rename = "notSearchVideo", skip_serializing_if = "Option::is_none")]
+	pub not_search_video: Option<u8>,
+	/// Captures: `0`.
+	#[serde(rename = "onlySearchCluster", skip_serializing_if = "Option::is_none")]
+	pub only_search_cluster: Option<u8>,
+	/// Captures: `0`. Not what orders the rows — the backwards window does.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub desc: Option<u8>,
+	/// Captures: `0`. Not the channel selector — `<devices>` is.
+	#[serde(rename = "chnbits", skip_serializing_if = "Option::is_none")]
+	pub chn_bits: Option<u32>,
+	/// CSV of alarm types, no spaces in the captures.
+	#[serde(rename = "alarmType", skip_serializing_if = "Option::is_none")]
+	pub alarm_type: Option<String>,
+	/// The `<eventAlarmType>` item list.
+	#[serde(rename = "eventAlarmType", skip_serializing_if = "Option::is_none")]
+	pub event_alarm_types: Option<EventAlarmTypes>,
+	/// The LATER end of the window (the wire is backwards — see above).
+	#[serde(rename = "startTime", skip_serializing_if = "Option::is_none")]
+	pub start_time: Option<BcDateTime>,
+	/// The EARLIER end of the window.
+	#[serde(rename = "endTime", skip_serializing_if = "Option::is_none")]
+	pub end_time: Option<BcDateTime>,
+	/// The children to search.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub devices: Option<EventLogDeviceList>,
+	/// The search handle (get/close request, open reply).
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub handle: Option<u32>,
+	/// Rows per page (get request, open reply).
+	#[serde(rename = "maxEventCount", skip_serializing_if = "Option::is_none")]
+	pub max_event_count: Option<u32>,
+}
+
+/// The `<devices>` wrapper.
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct EventLogDeviceList {
+	/// One `<deviceInfo>` per child.
+	#[serde(rename = "deviceInfo")]
+	pub devices: Vec<EventLogDeviceInfo>,
+}
+
+/// One `<deviceInfo>`: a child and its logical-channel bitmap (captures:
+/// `3`).
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct EventLogDeviceInfo {
+	/// The child's UID.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub uid: Option<String>,
+	/// Logical channels of this child to search.
+	#[serde(rename = "logicChnBitmap", skip_serializing_if = "Option::is_none")]
+	pub logic_chn_bitmap: Option<u32>,
+}
+
+/// `<eventLogInfo>` — the msg 517 page reply.
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct EventLogInfo {
+	/// XML Version
+	#[serde(rename = "@version")]
+	pub version: String,
+	/// The handle the hub answered this page under — **not** the one the
+	/// search pages with (captured: 0 out, 1 back). Relayed, never used.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub handle: Option<u32>,
+	/// `1` on the last page. Present on every captured page.
+	#[serde(rename = "bFinished", skip_serializing_if = "Option::is_none")]
+	pub finished: Option<u8>,
+	/// The rows.
+	#[serde(rename = "eventLogList")]
+	pub list: EventLogList,
+}
+
+/// The `<eventLogList>` wrapper.
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct EventLogList {
+	/// One `<eventLog>` per row.
+	#[serde(rename = "eventLog")]
+	pub rows: Vec<EventLogRow>,
+}
+
+/// One `<eventLog>` row.
+#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct EventLogRow {
+	/// The child the event belongs to.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub uid: Option<String>,
+	/// Logical channel inside that child.
+	#[serde(rename = "logicChn", skip_serializing_if = "Option::is_none")]
+	pub logic_chn: Option<u8>,
+	/// Whether a recording file backs the event (often false).
+	#[serde(rename = "bHasRecFile", skip_serializing_if = "Option::is_none")]
+	pub has_rec_file: Option<u8>,
+	/// Whether the backing file is encrypted.
+	#[serde(rename = "bEncrypted", skip_serializing_if = "Option::is_none")]
+	pub encrypted: Option<u8>,
+	/// Whether the backing file was deleted.
+	#[serde(rename = "bDeleted", skip_serializing_if = "Option::is_none")]
+	pub deleted: Option<u8>,
+	/// Alarm class — open vocabulary, relayed verbatim.
+	#[serde(rename = "alarmType", skip_serializing_if = "Option::is_none")]
+	pub alarm_type: Option<String>,
+	/// Event start (camera wall clock).
+	#[serde(rename = "startTime", skip_serializing_if = "Option::is_none")]
+	pub start_time: Option<BcDateTime>,
+	/// Event end.
+	#[serde(rename = "endTime", skip_serializing_if = "Option::is_none")]
+	pub end_time: Option<BcDateTime>,
 }
 
 /// Resolution xml
@@ -4815,4 +5128,23 @@ fn dingdong_request_frames_carry_only_the_documented_tags() {
 	assert!(wire.contains("<id>1</id>"), "{wire}");
 	assert!(wire.contains("<time>0</time>"), "{wire}");
 	assert!(wire.contains("<type>63</type>"), "the documented frame type must survive: {wire}");
+}
+
+/// Guard on `BcXml`'s footprint. The struct is moved whole on the stack all
+/// over the crate, and test threads run on a smaller stack than the binary,
+/// so an oversized payload aborts a test long before it trips a production
+/// path — when the four search blocks went in unboxed, the abort surfaced
+/// in `ding_dong`, a module unrelated to searches. The bound is the measured
+/// size plus room for one more boxed block of the same order: a field added
+/// unboxed that pushes past it fails the build's test step with this line,
+/// not a stack overflow three modules away. Boxing is the fix, not the
+/// bound; quick-xml ser/de traverses `Box` so the wire shape is unchanged.
+#[test]
+fn bcxml_stays_within_its_stack_budget() {
+	let size = std::mem::size_of::<BcXml>();
+	assert!(
+		size <= 8192,
+		"BcXml grew to {size} bytes (> 8 KiB budget): box the new payload, \
+		 or the next test thread to build one overflows"
+	);
 }
