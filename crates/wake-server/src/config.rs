@@ -153,7 +153,7 @@ impl DeclaredUids {
 /// The sentence that replaces the generic refusal, or `None` when the generic
 /// refusal is the right answer. A function rather than an inline literal so the
 /// sentence can be pinned by a test without capturing logs.
-pub fn refusal_explanation<'a>(declared: &'a DeclaredUids, uid: &str) -> Option<&'static str> {
+pub fn refusal_explanation(declared: &DeclaredUids, uid: &str) -> Option<&'static str> {
 	if declared.is_declared(uid) {
 		Some(
 			"C2R_C refused: this UID is declared in the bridge's configuration, but no live UDP path \
@@ -442,10 +442,7 @@ mod tests {
 			"the sentence has to say what did not happen: {reason}"
 		);
 		assert!(
-			!reason
-				.contains("address was invented")
-				.then(|| reason)
-				.is_none(),
+			reason.contains("address was invented"),
 			"the sentence must say no address was made up: {reason}"
 		);
 		assert_eq!(

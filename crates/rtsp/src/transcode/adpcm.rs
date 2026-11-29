@@ -155,34 +155,6 @@ pub enum AdpcmError {
 	InvalidStepIndex(u8),
 }
 
-/// IMA/DVI ADPCM **encoder** — the uplink direction of [`AdpcmDecoder`].
-///
-/// Blocks are laid out exactly the way the decoder above reads them, which is
-/// also how `bcmedia::model::BcMediaAdpcm::data` documents the talk uplink: a
-/// 4-byte predictor header (2-byte little-endian signed predictor, 1-byte step
-/// index, 1 reserved zero byte) then `data_bytes_per_block` bytes of packed
-/// 4-bit nibbles, low nibble first.
-///
-/// The encoder owns an [`AdpcmDecoder`] and advances its own state by feeding
-/// every nibble it emits back through [`AdpcmDecoder::decode_nibble`]. The
-/// reconstruction side of the encoder is therefore *the* decoder rather than a
-/// second implementation that can drift: whatever the camera computes for the
-/// running predictor and step index, this encoder already computed for the
-/// same nibble, so block headers always carry the state the camera expects to
-/// resume from.
-///
-/// Sizing: `bc_protocol::talk` derives the wire block as `length_per_encoder / 2`
-/// data bytes plus the 4-byte header — 512 data bytes + 4 for the doorbell's
-/// `lengthPerEncoder = 1024` — and its own sample arithmetic for the pacing
-/// counts `(data_len - 4) * 2 + 1` samples per block, i.e. **1025**: the header's
-/// predictor is one of the block's samples, not an extra. That is also exactly
-/// how the IMA WAV convention is defined (`nSamplesPerBlock = (nBlockAlign - 4) *
-/// 2 + 1`) and how [`AdpcmDecoder`] reads a block. [`AdpcmEncoder`] follows it by
-/// default; see [`HeaderConvention`] for the alternative and why it costs a
-/// click at every block boundary.
-/// [`AdpcmEncoder::from_length_per_encoder`] applies the same division so callers
-/// can hand it the raw ability value.
-
 /// What the encoder does with the 4-byte block header, i.e. what it assumes the
 /// camera's decoder does with it.
 ///
@@ -214,6 +186,34 @@ pub enum HeaderConvention {
 	RepeatPrevious,
 }
 
+/// IMA/DVI ADPCM **encoder** — the uplink direction of [`AdpcmDecoder`].
+///
+/// Blocks are laid out exactly the way the decoder above reads them, which is
+/// also how `bcmedia::model::BcMediaAdpcm::data` documents the talk uplink: a
+/// 4-byte predictor header (2-byte little-endian signed predictor, 1-byte step
+/// index, 1 reserved zero byte) then `data_bytes_per_block` bytes of packed
+/// 4-bit nibbles, low nibble first.
+///
+/// The encoder owns an [`AdpcmDecoder`] and advances its own state by feeding
+/// every nibble it emits back through [`AdpcmDecoder::decode_nibble`]. The
+/// reconstruction side of the encoder is therefore *the* decoder rather than a
+/// second implementation that can drift: whatever the camera computes for the
+/// running predictor and step index, this encoder already computed for the
+/// same nibble, so block headers always carry the state the camera expects to
+/// resume from.
+///
+/// Sizing: `bc_protocol::talk` derives the wire block as `length_per_encoder / 2`
+/// data bytes plus the 4-byte header — 512 data bytes + 4 for the doorbell's
+/// `lengthPerEncoder = 1024` — and its own sample arithmetic for the pacing
+/// counts `(data_len - 4) * 2 + 1` samples per block, i.e. **1025**: the header's
+/// predictor is one of the block's samples, not an extra. That is also exactly
+/// how the IMA WAV convention is defined (`nSamplesPerBlock = (nBlockAlign - 4) *
+/// 2 + 1`) and how [`AdpcmDecoder`] reads a block. [`AdpcmEncoder`] follows it by
+/// default; see [`HeaderConvention`] for the alternative and why it costs a
+/// click at every block boundary.
+///
+/// [`AdpcmEncoder::from_length_per_encoder`] applies the same division so callers
+/// can hand it the raw ability value.
 pub struct AdpcmEncoder {
 	/// Reconstruction side: holds `predictor` / `step_index`.
 	decoder: AdpcmDecoder,

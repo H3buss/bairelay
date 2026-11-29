@@ -750,7 +750,7 @@ mod tests {
 	fn a_declared_camera_is_never_added_twice_and_keeps_what_the_operator_wrote() {
 		let declared = configured(DECLARED);
 		let adoption = merge(
-			&[declared.clone()],
+			std::slice::from_ref(&declared),
 			&block(Some("admin"), Some("adopt-me")),
 			&[answer(DECLARED), answer(OTHER)],
 		);
@@ -1007,8 +1007,10 @@ mod tests {
 	#[tokio::test(flavor = "current_thread")]
 	async fn a_file_that_did_not_ask_is_returned_untouched() {
 		let token = CancellationToken::new();
-		let mut asked_for_nothing = Config::default();
-		asked_for_nothing.cameras = vec![configured(DECLARED)];
+		let asked_for_nothing = Config {
+			cameras: vec![configured(DECLARED)],
+			..Default::default()
+		};
 
 		let after = adopt(asked_for_nothing.clone(), &token).await;
 		assert_eq!(

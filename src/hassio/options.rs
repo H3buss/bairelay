@@ -284,7 +284,6 @@ mod tests {
 			username: Some("addons".into()),
 			password: Some("pw".into()),
 			ssl: false,
-			..Default::default()
 		};
 		let cfg = build_base_config(&opts, &mqtt);
 		assert_eq!(cfg.cameras.len(), 1);

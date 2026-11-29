@@ -563,12 +563,7 @@ fn sample_value(family: Family, leaf: &str) -> &'static str {
 		(Family::AutoReboot, "weekday") => "everyday",
 		(Family::Chime, "ring") => "1",
 		(Family::Chime, "volume") => "2",
-		(_, leaf)
-			if matches!(
-				leaf,
-				"enable" | "datetime_enable" | "name_enable" | "visitor_loudspeaker" | "watermark"
-			) =>
-		{
+		(_, "enable" | "datetime_enable" | "name_enable" | "visitor_loudspeaker" | "watermark") => {
 			"on"
 		}
 		_ => "",

@@ -461,7 +461,7 @@ fn unique(prefix: &str, cam: &str, suffix: &str) -> String {
 /// being able to act without waiting.
 fn availability_block(ctx: &DiscoveryContext) -> DiscoveryAvailability {
 	DiscoveryAvailability {
-		topic: crate::topics::bridge_status(&ctx.topic_prefix),
+		topic: crate::topics::bridge_status(ctx.topic_prefix),
 		payload_available: Some("online".to_string()),
 		payload_not_available: Some("offline".to_string()),
 	}
@@ -476,7 +476,7 @@ fn availability_block(ctx: &DiscoveryContext) -> DiscoveryAvailability {
 /// dead camera.
 fn presence_block(ctx: &DiscoveryContext) -> DiscoveryAvailability {
 	DiscoveryAvailability {
-		topic: crate::topics::presence(&ctx.topic_prefix, &ctx.camera_name),
+		topic: crate::topics::presence(ctx.topic_prefix, ctx.camera_name),
 		payload_available: Some("reachable".to_string()),
 		payload_not_available: Some("unreachable".to_string()),
 	}

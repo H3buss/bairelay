@@ -156,14 +156,13 @@ impl BcCamera {
 			},
 			body: BcBody::ModernMsg(match canal_extension {
 				None => ModernMsg::default(),
-				Some(channel) => {
-					let mut ext = Extension::default();
-					ext.channel_id = Some(channel);
-					ModernMsg {
-						extension: Some(ext),
-						payload: None,
-					}
-				}
+				Some(channel) => ModernMsg {
+					extension: Some(Extension {
+						channel_id: Some(channel),
+						..Default::default()
+					}),
+					payload: None,
+				},
 			}),
 		};
 		sub.send(req).await?;
@@ -245,9 +244,11 @@ impl BcCamera {
 		let connection = self.get_connection();
 		let msg_num = self.new_message_num();
 		let mut sub = connection.subscribe(msg_id, msg_num).await?;
-		let mut ext = Extension::default();
-		ext.channel_id = d.extension_channel;
-		ext.rf_id = d.extension_rf;
+		let ext = Extension {
+			channel_id: d.extension_channel,
+			rf_id: d.extension_rf,
+			..Default::default()
+		};
 		let meta = BcMeta {
 			msg_id,
 			channel_id: d.header_channel.unwrap_or(self.channel_id),
@@ -275,7 +276,7 @@ impl BcCamera {
 			..Default::default()
 		};
 		if let BcBody::ModernMsg(m) = &msg.body {
-			brut.extension = m.extension.as_ref().map(|e| text_extension(e));
+			brut.extension = m.extension.as_ref().map(text_extension);
 			brut.body = match &m.payload {
 				Some(BcPayloads::BcXml(xml)) => Some(text_xml(xml)),
 				Some(BcPayloads::Binary(bytes)) => {
@@ -287,22 +288,26 @@ impl BcCamera {
 		Ok(brut)
 	}
 
-	/// Pulls the requested block out of an answer. The `Bc` is returned as is when the
-	/// block is not in it, so the caller can use it as an error anchor without
-	/// having to clone it.
+	/// Pulls the requested block out of an answer. When the block is not in
+	/// it, the frame comes back as `Arc<Bc>` — the shape every caller wants:
+	/// each one feeds it straight into `Error::UnintelligibleReply`, whose
+	/// `reply` field is an `Arc<Bc>`. Anchoring on the `Bc` by value would
+	/// also trip `result_large_err` (the frame is some kilobytes), so the
+	/// caller gets the shared handle instead of cloning the packet at the
+	/// point of failure.
 	fn settings_block<T>(
 		msg: Bc,
 		extract: impl FnOnce(&BcXml) -> Option<T>,
-	) -> std::result::Result<T, Bc> {
+	) -> std::result::Result<T, std::sync::Arc<Bc>> {
 		match &msg.body {
 			BcBody::ModernMsg(ModernMsg {
 				payload: Some(BcPayloads::BcXml(xml)),
 				..
 			}) => match extract(xml) {
 				Some(block) => Ok(block),
-				None => Err(msg),
+				None => Err(std::sync::Arc::new(msg)),
 			},
-			_ => Err(msg),
+			_ => Err(std::sync::Arc::new(msg)),
 		}
 	}
 
@@ -329,8 +334,10 @@ impl BcCamera {
 		let set = match canal_extension {
 			None => Bc::new_from_xml(meta, xml),
 			Some(channel) => {
-				let mut ext = Extension::default();
-				ext.channel_id = Some(channel);
+				let ext = Extension {
+					channel_id: Some(channel),
+					..Default::default()
+				};
 				Bc::new_from_ext_xml(meta, ext, xml)
 			}
 		};
@@ -345,7 +352,7 @@ impl BcCamera {
 	pub async fn get_ntp(&self) -> Result<Ntp> {
 		let msg = self.raw_get(MSG_ID_GET_NTP).await?;
 		Self::settings_block(msg, |xml| xml.ntp.clone()).map_err(|msg| Error::UnintelligibleReply {
-			reply: Arc::new(msg),
+			reply: msg,
 			why: "Expected Ntp xml but it was not received",
 		})
 	}
@@ -373,7 +380,7 @@ impl BcCamera {
 		let msg = self.raw_get(MSG_ID_GET_AUTO_REBOOT).await?;
 		Self::settings_block(msg, |xml| xml.auto_reboot.clone()).map_err(|msg| {
 			Error::UnintelligibleReply {
-				reply: Arc::new(msg),
+				reply: msg,
 				why: "Expected AutoReboot xml but it was not received",
 			}
 		})
@@ -403,7 +410,7 @@ impl BcCamera {
 		let msg = self.raw_get(MSG_ID_GET_AI_DENOISE).await?;
 		Self::settings_block(msg, |xml| xml.ai_denoise.clone()).map_err(|msg| {
 			Error::UnintelligibleReply {
-				reply: Arc::new(msg),
+				reply: msg,
 				why: "Expected aiDenoise xml but it was not received",
 			}
 		})
@@ -435,7 +442,7 @@ impl BcCamera {
 		let msg = self.raw_get(MSG_ID_GET_SLEEP_STATE).await?;
 		Self::settings_block(msg, |xml| xml.sleep_state.clone()).map_err(|msg| {
 			Error::UnintelligibleReply {
-				reply: Arc::new(msg),
+				reply: msg,
 				why: "Expected sleepState xml but it was not received",
 			}
 		})
@@ -451,7 +458,7 @@ impl BcCamera {
 		let msg = self.raw_get(MSG_ID_GET_WIFI_SIGNAL).await?;
 		Self::settings_block(msg, |xml| xml.wifi_signal.clone()).map_err(|msg| {
 			Error::UnintelligibleReply {
-				reply: Arc::new(msg),
+				reply: msg,
 				why: "Expected WifiSignal xml but it was not received",
 			}
 		})
@@ -606,7 +613,7 @@ impl BcCamera {
 		let msg = self.raw_get(MSG_ID_GET_PRIVACY_MASK).await?;
 		Self::settings_block(msg, |xml| xml.shelter.clone()).map_err(|msg| {
 			Error::UnintelligibleReply {
-				reply: Arc::new(msg),
+				reply: msg,
 				why: "Expected Shelter xml but it was not received",
 			}
 		})
@@ -643,7 +650,7 @@ impl BcCamera {
 		let msg = self.raw_get(MSG_ID_GET_GENERAL).await?;
 		Self::settings_block(msg, |xml| xml.system_general.clone()).map_err(|msg| {
 			Error::UnintelligibleReply {
-				reply: Arc::new(msg),
+				reply: msg,
 				why: "Reply did not contain a SystemGeneral block",
 			}
 		})

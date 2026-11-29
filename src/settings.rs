@@ -1538,7 +1538,7 @@ pub(crate) async fn apply_setting(
 			publish_pir(out, &after).await;
 			warn_if_ignored(
 				"interval",
-				&v,
+				v,
 				after.interval.map(|g| g.to_string()).as_deref(),
 			);
 		}
@@ -1676,7 +1676,7 @@ pub(crate) async fn apply_setting(
 			publish_chime(out, &reread).await;
 			warn_if_ignored(
 				"volLevel",
-				&v,
+				v,
 				reread.params.as_ref().and_then(|p| p.vol_level.as_deref()),
 			);
 		}

@@ -2545,7 +2545,7 @@ mod tests {
 			// asked — five radio commands are not offered to a camera
 			// that has nothing to say.
 			.expect_msg(MSG_ID_GET_DING_DONG_CFG)
-			.reply_with(|req| reply_200_empty(req))
+			.reply_with(reply_200_empty)
 			.build()
 			.await;
 		let cameras = cameras_with_mock("cam-chime", mock).await;
@@ -3206,7 +3206,7 @@ mod tests {
 		let rows = mock.published();
 		for (topic, payload, _) in rows.iter().skip(after) {
 			assert!(
-				!(topic.starts_with("homeassistant/") && !payload.is_empty()),
+				!topic.starts_with("homeassistant/") || payload.is_empty(),
 				"an undetermined verdict publishes no discovery: {topic}; observed: {:?}",
 				&rows[after..]
 			);

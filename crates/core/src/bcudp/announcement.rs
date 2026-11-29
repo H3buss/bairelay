@@ -287,10 +287,20 @@ fn little(buf: &[u8], offset: usize) -> u32 {
 mod tests {
 	use super::*;
 
+	/// One inline capture: label, frame hex, and the fields the decoder must
+	/// read back out of it.
+	type Capture = (
+		&'static str,
+		&'static str,
+		&'static str,
+		u32,
+		Option<u32>,
+		Option<u64>,
+	);
+
 	/// Eight captures held inline: these are the proof of the decoder, so it must
 	/// not depend on a file somewhere else.
-	/// `(label, hex, uid, event, reason, duration)`
-	const CAPTURES: &[(&str, &str, &str, u32, Option<u32>, Option<u64>)] = &[
+	const CAPTURES: &[Capture] = &[
 		// Woken by the bridge.
 		// // Captured from the wire on the operator's camera; the uid field is a synthetic
 		// // stand-in of the same width, the bytes around it are the capture as it arrived.

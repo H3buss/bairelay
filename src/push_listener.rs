@@ -144,6 +144,7 @@ pub async fn run_with_listener(
 /// event in a detached task so the accept loop returns to listening
 /// immediately. Detached tasks are bounded by `motion_wake_hold` plus
 /// the cancel token, so they can't outlive shutdown.
+#[allow(clippy::too_many_arguments)]
 fn handle_push(
 	peer_ip: IpAddr,
 	registry: &Arc<CameraRegistry>,

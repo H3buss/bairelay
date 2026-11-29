@@ -114,7 +114,7 @@ impl Negotiation {
 /// Wire geometry for a reported `lengthPerEncoder`, refusing values that
 /// cannot describe an ADPCM block.
 pub fn block_geometry(length_per_encoder: u16) -> Result<usize> {
-	if length_per_encoder < MIN_LENGTH_PER_ENCODER || length_per_encoder % 2 != 0 {
+	if length_per_encoder < MIN_LENGTH_PER_ENCODER || !length_per_encoder.is_multiple_of(2) {
 		return Err(anyhow!(
 			"camera reported lengthPerEncoder {}, which is not a usable ADPCM block size",
 			length_per_encoder

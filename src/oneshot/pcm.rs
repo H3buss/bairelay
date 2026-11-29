@@ -290,7 +290,7 @@ mod tests {
 		out.extend_from_slice(&rate.to_le_bytes());
 		let byte_rate = rate * channels as u32 * (bits as u32 / 8);
 		out.extend_from_slice(&byte_rate.to_le_bytes());
-		out.extend_from_slice(&(channels * (bits as u16 / 8)).to_le_bytes());
+		out.extend_from_slice(&(channels * (bits / 8)).to_le_bytes());
 		out.extend_from_slice(&bits.to_le_bytes());
 		out.extend_from_slice(b"data");
 		out.extend_from_slice(&data_len.to_le_bytes());

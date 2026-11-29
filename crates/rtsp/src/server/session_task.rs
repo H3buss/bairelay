@@ -984,18 +984,25 @@ mod tests {
 		}
 	}
 
-	/// Spawn `video_dispatch_loop` against a counting transport with the
-	/// burst cache deliberately EMPTY at spawn time, so the loop's
-	/// start-of-session replay emits nothing and every packet counted
-	/// afterwards is an answer to a key frame request.
-	fn spawn_video_loop_with_counter() -> (
+	/// What [`spawn_video_loop_with_counter`] hands a test: the loop task,
+	/// the burst cache, the key frame gate, the packet counter, the frame
+	/// bus, and the cancellation token. Named so the spawn signature fits
+	/// clippy's complexity budget; the tuple layout is unchanged, tests
+	/// still destructure it positionally.
+	type VideoLoopHarness = (
 		tokio::task::JoinHandle<()>,
 		Arc<LastFrameBuffer>,
 		Arc<KeyframeGate>,
 		Arc<AtomicUsize>,
 		broadcast::Sender<Frame>,
 		CancellationToken,
-	) {
+	);
+
+	/// Spawn `video_dispatch_loop` against a counting transport with the
+	/// burst cache deliberately EMPTY at spawn time, so the loop's
+	/// start-of-session replay emits nothing and every packet counted
+	/// afterwards is an answer to a key frame request.
+	fn spawn_video_loop_with_counter() -> VideoLoopHarness {
 		let (frames_tx, frames_rx) = broadcast::channel::<Frame>(32);
 		let (transport, sent) = counting_transport_for_tests();
 		let tracks = Arc::new(Mutex::new(vec![video_track_with(0xfeed_face, transport)]));

@@ -2812,15 +2812,17 @@ password = "placeholder"
 		// The two settings are the only ways this bridge ends a session. Both
 		// off means a camera that leaves the network without a FIN holds the
 		// session, the status topics and the wake path open for ever.
-		let mut cfg = Config::default();
-		cfg.cameras = vec![CameraConfig {
-			name: "Doorbell".into(),
-			address: Some("192.168.1.9".into()),
-			password: Some("p".into()),
-			probe_session_secs: 0,
-			idle_disconnect: false,
-			..CameraConfig::default()
-		}];
+		let cfg = Config {
+			cameras: vec![CameraConfig {
+				name: "Doorbell".into(),
+				address: Some("192.168.1.9".into()),
+				password: Some("p".into()),
+				probe_session_secs: 0,
+				idle_disconnect: false,
+				..CameraConfig::default()
+			}],
+			..Default::default()
+		};
 		let err = validate_config(&cfg).expect_err("probe off plus idle_disconnect off");
 		assert!(
 			err.contains("Doorbell"),
@@ -2838,15 +2840,17 @@ password = "placeholder"
 
 	#[test]
 	fn removing_the_probe_is_allowed_when_the_grace_period_closes_the_session() {
-		let mut cfg = Config::default();
-		cfg.cameras = vec![CameraConfig {
-			name: "Doorbell".into(),
-			address: Some("192.168.1.9".into()),
-			password: Some("p".into()),
-			probe_session_secs: 0,
-			idle_disconnect: true,
-			..CameraConfig::default()
-		}];
+		let cfg = Config {
+			cameras: vec![CameraConfig {
+				name: "Doorbell".into(),
+				address: Some("192.168.1.9".into()),
+				password: Some("p".into()),
+				probe_session_secs: 0,
+				idle_disconnect: true,
+				..CameraConfig::default()
+			}],
+			..Default::default()
+		};
 		validate_config(&cfg).expect("the grace period is a real bound");
 	}
 
@@ -2854,15 +2858,17 @@ password = "placeholder"
 	fn a_probe_cadence_of_one_second_is_not_refused() {
 		// An operator probing harder than the default is not a contradiction;
 		// the per-probe timeout is clamped to the tick instead of being refused.
-		let mut cfg = Config::default();
-		cfg.cameras = vec![CameraConfig {
-			name: "Fast".into(),
-			address: Some("192.168.1.9".into()),
-			password: Some("p".into()),
-			probe_session_secs: 1,
-			idle_disconnect: false,
-			..CameraConfig::default()
-		}];
+		let cfg = Config {
+			cameras: vec![CameraConfig {
+				name: "Fast".into(),
+				address: Some("192.168.1.9".into()),
+				password: Some("p".into()),
+				probe_session_secs: 1,
+				idle_disconnect: false,
+				..CameraConfig::default()
+			}],
+			..Default::default()
+		};
 		validate_config(&cfg).expect("a fast probe is legal");
 	}
 

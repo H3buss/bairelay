@@ -129,7 +129,7 @@ pub fn round_trip(
 
 	let blocks = wire.len() / full_block;
 	anyhow::ensure!(
-		wire.len() % full_block == 0,
+		wire.len().is_multiple_of(full_block),
 		"encoder produced {} bytes, not a whole number of {full_block}-byte blocks",
 		wire.len()
 	);

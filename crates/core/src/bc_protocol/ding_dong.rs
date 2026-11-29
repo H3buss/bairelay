@@ -912,11 +912,11 @@ mod tests {
 		// missing chime out of a reply that merely carried nothing.
 		let mock = MockConnection::new()
 			.expect_msg(MSG_ID_DING_DONG_CTRL)
-			.reply_with(|req| reply_200_empty(req))
+			.reply_with(reply_200_empty)
 			.expect_msg(MSG_ID_GET_DING_DONG_LIST)
-			.reply_with(|req| reply_200_empty(req))
+			.reply_with(reply_200_empty)
 			.expect_msg(MSG_ID_GET_DING_DONG_CFG)
-			.reply_with(|req| reply_200_empty(req))
+			.reply_with(reply_200_empty)
 			.build()
 			.await;
 		let cam = BcCamera::from_mock_connection(mock).await;
@@ -1120,8 +1120,10 @@ mod tests {
 		use crate::bc::xml::DingDongDevice;
 		// A device block that carries a name and no numeric id: a real shape for
 		// "the camera described the chime but did not address it ".
-		let mut silent = DingDongDevice::default();
-		silent.name = Some("Carillon".into());
+		let silent = DingDongDevice {
+			name: Some("Carillon".into()),
+			..Default::default()
+		};
 		let mock = MockConnection::new()
 			.expect_msg(MSG_ID_DING_DONG_CTRL)
 			.reply_with(|req| reply_err_code(req, 400))

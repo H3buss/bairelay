@@ -258,10 +258,10 @@ pub fn clone_command(cmd: &cli::Command) -> cli::Command {
 			gate,
 		} => Command::AudioSettings {
 			common: clone_oneshot_args(common),
-			volume: volume.clone(),
-			talk: talk.clone(),
-			visitor_volume: visitor_volume.clone(),
-			loudspeaker: loudspeaker.clone(),
+			volume: *volume,
+			talk: *talk,
+			visitor_volume: *visitor_volume,
+			loudspeaker: *loudspeaker,
 			gate: *gate,
 		},
 		Command::ChimeSettings {
@@ -273,10 +273,10 @@ pub fn clone_command(cmd: &cli::Command) -> cli::Command {
 			ring,
 		} => Command::ChimeSettings {
 			common: clone_oneshot_args(common),
-			volume: volume.clone(),
-			led: led.clone(),
-			melody: melody.clone(),
-			silent: silent.clone(),
+			volume: *volume,
+			led: *led,
+			melody: *melody,
+			silent: *silent,
 			ring: *ring,
 		},
 		Command::Settings {
