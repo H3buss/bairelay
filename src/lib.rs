@@ -2,6 +2,7 @@ pub mod audio_control;
 pub mod audio_presence;
 pub mod bc_opts;
 pub mod bcmedia_dump;
+pub mod burst;
 pub mod camera;
 pub mod camera_provider;
 pub mod camera_tasks;
@@ -12,6 +13,11 @@ pub mod config;
 pub mod family_state;
 pub mod grace_period;
 pub mod hassio;
+pub mod local_time;
+pub mod mqtt_dispatch;
+pub mod mqtt_loop;
+pub mod oneshot;
+pub mod orchestrator;
 /// The wake-polling engine: one guarded question per wake announcement, so a
 /// camera that woke by itself gets read instead of going back to sleep unseen.
 ///
@@ -19,21 +25,12 @@ pub mod hassio;
 /// register port hears: a camera that woke by itself gets read instead of going
 /// back to sleep with its battery level unread.
 pub(crate) mod polling;
-pub(crate) mod published_text_guard;
-/// Drives the guarded read from the announcements a camera pushes by itself;
-/// see the module docs.
-pub mod wake_announcements;
-pub mod local_time;
-pub mod mqtt_dispatch;
-pub mod mqtt_loop;
-pub mod oneshot;
-pub mod orchestrator;
 pub mod preview_overlay;
 pub mod preview_state;
+pub(crate) mod published_text_guard;
 pub mod push_listener;
-pub mod settings;
 pub mod run_support;
-pub mod burst;
+pub mod settings;
 pub mod shutdown_signal;
 /// The one place a camera enters the running configuration without having been
 /// written in the file: ask the LAN, adopt what answers. See the module docs.
@@ -43,6 +40,9 @@ pub mod status_cache;
 pub mod stream_source;
 pub mod supervisor;
 pub mod tls_load;
+/// Drives the guarded read from the announcements a camera pushes by itself;
+/// see the module docs.
+pub mod wake_announcements;
 pub mod wake_events;
 pub mod wake_lock;
 pub mod watchdog;

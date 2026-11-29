@@ -5,10 +5,10 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use bairelay_neolink_core::bcudp::announcement::{decode_announcement, Announcement};
 use bairelay_neolink_core::bcudp::xml::{
 	D2rHb, D2rR, HbTimer, IpPort, R2cCr, R2cT, R2dC, R2dDcr, R2dHbr, R2dRr, UdpXml,
 };
-use bairelay_neolink_core::bcudp::announcement::{decode_announcement, Announcement};
 use bairelay_neolink_core::redact::UidTail;
 use tokio::net::UdpSocket;
 use tokio::time::sleep;
@@ -34,9 +34,8 @@ const WAKE_BURST_INTERVAL: Duration = Duration::from_millis(100);
 /// It is called **from the listen loop**, so it has to be non-blocking and must
 /// not wait on the network: handing the announcement to an mpsc sender is the
 /// right gesture, and the consumer belongs to the binary.
-static OBSERVER: std::sync::OnceLock<
-	std::sync::Arc<dyn Fn(Announcement) + Send + Sync + 'static>,
-> = std::sync::OnceLock::new();
+static OBSERVER: std::sync::OnceLock<std::sync::Arc<dyn Fn(Announcement) + Send + Sync + 'static>> =
+	std::sync::OnceLock::new();
 
 /// Installs the announcement observer. Call once before [`run`], like the other
 /// startup wiring. The first call wins, so a second caller cannot swap the
@@ -89,7 +88,8 @@ impl Seen {
 				self.hosts.remove(&ip);
 			}
 		}
-		self.hosts.insert(src, (announcement.json().to_owned(), now));
+		self.hosts
+			.insert(src, (announcement.json().to_owned(), now));
 		true
 	}
 }
@@ -681,9 +681,18 @@ mod tests {
 		let mut seen = Seen::default();
 		let src: std::net::SocketAddr = "192.168.1.50:58200".parse().unwrap();
 		handle_announcement(&decode(ANNOUNCE_PRESS), src, &mut seen, Some(&observer));
-		handle_announcement(&decode(ANNOUNCE_ACTIVITY_END), src, &mut seen, Some(&observer));
+		handle_announcement(
+			&decode(ANNOUNCE_ACTIVITY_END),
+			src,
+			&mut seen,
+			Some(&observer),
+		);
 		assert_eq!(rx.try_recv().unwrap(), 4);
-		assert_eq!(rx.try_recv().unwrap(), 3, "the activity end is its own event");
+		assert_eq!(
+			rx.try_recv().unwrap(),
+			3,
+			"the activity end is its own event"
+		);
 	}
 
 	/// A frame that only looks like an announcement must not be handed to anyone
@@ -701,9 +710,17 @@ mod tests {
 		// The same shape the dispatch uses: a frame that does not verify is not
 		// an announcement, and nothing is passed on.
 		if let Ok(a) = decode_announcement(&frame) {
-			handle_announcement(&a, "192.168.1.50:58200".parse().unwrap(), &mut seen, Some(&observer));
+			handle_announcement(
+				&a,
+				"192.168.1.50:58200".parse().unwrap(),
+				&mut seen,
+				Some(&observer),
+			);
 		}
-		assert!(rx.try_recv().is_err(), "a damaged frame must not reach the observer");
+		assert!(
+			rx.try_recv().is_err(),
+			"a damaged frame must not reach the observer"
+		);
 	}
 
 	/// The retransmission map is per host and capped: a peer that sprays source

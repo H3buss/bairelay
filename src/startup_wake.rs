@@ -561,7 +561,9 @@ mod tests {
 		use std::collections::HashMap;
 		use std::time::Instant as StdInstant;
 
-		let fake = FakeCameraBuilder::new().with_snapshot(|| Ok(vec![0xFF, 0xD8])).build();
+		let fake = FakeCameraBuilder::new()
+			.with_snapshot(|| Ok(vec![0xFF, 0xD8]))
+			.build();
 		let (source, last_frame) =
 			StreamSource::start_inert_for_test_with_gap_and_last_frame(Duration::from_secs(1));
 		last_frame.replace_video(VideoBurst {

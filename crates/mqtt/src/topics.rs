@@ -296,9 +296,12 @@ mod tests {
 		assert_eq!(
 			status_setting("bairelay", "cam1", "audio", REASON_LEAF),
 			status_setting_reason("bairelay", "cam1", "audio"),
-"the refusal reason must stay a leaf of the family, not a topic of its own"
+			"the refusal reason must stay a leaf of the family, not a topic of its own"
 		);
-		assert_eq!(query_settings("bairelay", "cam1"), "bairelay/cam1/query/settings");
+		assert_eq!(
+			query_settings("bairelay", "cam1"),
+			"bairelay/cam1/query/settings"
+		);
 		assert_eq!(
 			query_settings_family("bairelay", "cam1", "pir"),
 			"bairelay/cam1/query/settings/pir"
@@ -310,7 +313,7 @@ mod tests {
 		let topics = subscribe_topics("bairelay", "cam1");
 		assert!(
 			topics.contains(&"bairelay/cam1/control/+/+".to_string()),
-"settings leaves would never be received: {topics:?}"
+			"settings leaves would never be received: {topics:?}"
 		);
 		assert!(topics.contains(&"bairelay/cam1/query/settings".to_string()));
 		assert!(topics.contains(&"bairelay/cam1/query/settings/+".to_string()));

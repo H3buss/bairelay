@@ -903,7 +903,12 @@ mod tests {
 	#[test]
 	fn a_window_that_heard_nothing_says_so() {
 		let captured = crate::test_logs::capture_at(tracing::Level::WARN);
-		report(&Adoption::default(), &block(Some("admin"), Some("adopt-me")), 2, 0);
+		report(
+			&Adoption::default(),
+			&block(Some("admin"), Some("adopt-me")),
+			2,
+			0,
+		);
 		let text = captured.text();
 
 		assert!(
@@ -919,7 +924,12 @@ mod tests {
 		// datagrams this code could not read" are different diagnoses, and an operator
 		// choosing between them should not have to turn on `debug` to tell them apart.
 		let captured = crate::test_logs::capture_at(tracing::Level::WARN);
-		report(&Adoption::default(), &block(Some("admin"), Some("adopt-me")), 2, 3);
+		report(
+			&Adoption::default(),
+			&block(Some("admin"), Some("adopt-me")),
+			2,
+			3,
+		);
 		let text = captured.text();
 		assert!(
 			text.contains("undecodable=3"),

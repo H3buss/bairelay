@@ -373,7 +373,9 @@ fn uid_travels_beyond_local(method: DiscoveryMethod) -> bool {
 /// one, edit the other in the same commit.
 pub fn warn_uid_beyond_local(config: &Config) {
 	for cam in &config.cameras {
-		let Some(uid) = cam.uid.as_deref() else { continue };
+		let Some(uid) = cam.uid.as_deref() else {
+			continue;
+		};
 		if !uid_travels_beyond_local(cam.discovery) {
 			continue;
 		}
@@ -1386,9 +1388,7 @@ fn validate_renamed_tables(value: &toml::Value) -> Result<(), String> {
 	let found: Vec<String> = RETIRED_TABLES
 		.iter()
 		.filter(|(name, _)| root.contains_key(*name))
-		.map(|(name, advice)| {
-			format!("the [{name}] table no longer exists: {advice}")
-		})
+		.map(|(name, advice)| format!("the [{name}] table no longer exists: {advice}"))
 		.collect();
 	if found.is_empty() {
 		return Ok(());
@@ -2269,14 +2269,30 @@ mod tests {
 		let captured = crate::test_logs::capture_at(tracing::Level::WARN);
 		warn_uid_beyond_local(&cfg);
 		let text = captured.text();
-		assert_eq!(text.matches("WARN").count(), 1, "one line, for the offending camera: {text}");
+		assert_eq!(
+			text.matches("WARN").count(),
+			1,
+			"one line, for the offending camera: {text}"
+		);
 		assert!(text.contains("twelve relay"), "{text}");
 		assert!(text.contains("does not stop at the first"), "{text}");
 		assert!(text.contains("decided by the network's DNS"), "{text}");
-		assert!(text.contains("broadcasts only"), "the cost of `local` is said in the same breath: {text}");
-		assert!(!text.contains("9527000SYNTHTESTWXYZ"), "the full uid is not printed: {text}");
-		assert!(text.contains("STWXYZ"), "the tail is, so it can be matched to the file: {text}");
-		assert!(!text.contains("Garden"), "the LAN camera is not mentioned: {text}");
+		assert!(
+			text.contains("broadcasts only"),
+			"the cost of `local` is said in the same breath: {text}"
+		);
+		assert!(
+			!text.contains("9527000SYNTHTESTWXYZ"),
+			"the full uid is not printed: {text}"
+		);
+		assert!(
+			text.contains("STWXYZ"),
+			"the tail is, so it can be matched to the file: {text}"
+		);
+		assert!(
+			!text.contains("Garden"),
+			"the LAN camera is not mentioned: {text}"
+		);
 	}
 
 	/// The operator's own file, reduced to what matters for this check: the two retired
@@ -2317,10 +2333,16 @@ password = "placeholder"
 			assert!(err.contains(key), "the message must name {key}: {err}");
 		}
 		for old in ["interroger", "tenue_secs", "intervalle_secs"] {
-			assert!(err.contains(old), "the message must say which key moved: {old}");
+			assert!(
+				err.contains(old),
+				"the message must say which key moved: {old}"
+			);
 		}
 		assert!(err.contains("no successor"), "carnet has none: {err}");
-		assert!(err.contains("docs/settings.md"), "and where to read it: {err}");
+		assert!(
+			err.contains("docs/settings.md"),
+			"and where to read it: {err}"
+		);
 	}
 
 	#[test]
@@ -2338,7 +2360,10 @@ durree_secs = 21600
 		);
 		let err = parse_config(&only).expect_err("[annonces] alone is still refused");
 		assert!(err.contains("[annonces]"), "{err}");
-		assert!(!err.contains("[carnet]"), "nothing was said about a table absent: {err}");
+		assert!(
+			!err.contains("[carnet]"),
+			"nothing was said about a table absent: {err}"
+		);
 	}
 
 	#[test]
@@ -2749,7 +2774,11 @@ password = "placeholder"
 	fn probe_session_secs_defaults_to_the_cadence_this_bridge_already_used() {
 		// Two paths must agree or an operator gets one cadence from the code and
 		// another from the parser.
-		assert_eq!(CameraConfig::default().probe_session_secs, 5, "the struct default");
+		assert_eq!(
+			CameraConfig::default().probe_session_secs,
+			5,
+			"the struct default"
+		);
 		let cam: CameraConfig = toml::from_str(
 			"name = \"Cam\"\naddress = \"192.168.1.5\"\nusername = \"admin\"\npassword = \"p\"\n",
 		)
@@ -2793,7 +2822,10 @@ password = "placeholder"
 			..CameraConfig::default()
 		}];
 		let err = validate_config(&cfg).expect_err("probe off plus idle_disconnect off");
-		assert!(err.contains("Doorbell"), "the message names the camera: {err}");
+		assert!(
+			err.contains("Doorbell"),
+			"the message names the camera: {err}"
+		);
 		assert!(
 			err.contains("probe_session_secs") && err.contains("idle_disconnect"),
 			"the message names both settings the operator can change: {err}"
@@ -2836,7 +2868,11 @@ password = "placeholder"
 
 	#[test]
 	fn no_deferred_attempt_is_the_default() {
-		assert_eq!(CameraConfig::default().retry_after_secs, 0, "today's behaviour");
+		assert_eq!(
+			CameraConfig::default().retry_after_secs,
+			0,
+			"today's behaviour"
+		);
 		let cam: CameraConfig = toml::from_str(
 			"name = \"Cam\"\naddress = \"192.168.1.5\"\nusername = \"admin\"\npassword = \"p\"\n",
 		)
@@ -2974,7 +3010,10 @@ password = "placeholder"
 		);
 
 		// The same table with the switch off is not a mode, and not a warning.
-		cfg.startup_discovery.as_mut().expect("still there").password = None;
+		cfg.startup_discovery
+			.as_mut()
+			.expect("still there")
+			.password = None;
 		cfg.startup_discovery.as_mut().expect("still there").enable = false;
 		let captured = crate::test_logs::capture_at(tracing::Level::WARN);
 		warn_startup_discovery_without_credentials(&cfg);

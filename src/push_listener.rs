@@ -222,7 +222,11 @@ impl Misses {
 			}
 		}
 		if !self.last.contains_key(&peer_ip) && self.last.len() >= Self::HOSTS {
-			let oldest = self.last.iter().min_by_key(|(_, when)| **when).map(|(ip, _)| *ip);
+			let oldest = self
+				.last
+				.iter()
+				.min_by_key(|(_, when)| **when)
+				.map(|(ip, _)| *ip);
 			if let Some(ip) = oldest {
 				self.last.remove(&ip);
 			}
@@ -297,7 +301,10 @@ mod tests {
 		let mut misses = Misses::default();
 		let a: IpAddr = "192.0.2.10".parse().unwrap();
 		let now = Instant::now();
-		assert!(misses.report(a, now), "the first discard has to be said out loud");
+		assert!(
+			misses.report(a, now),
+			"the first discard has to be said out loud"
+		);
 		assert!(
 			!misses.report(a, now + Duration::from_millis(1)),
 			"a retrying camera must not write a line per connection"
@@ -319,7 +326,10 @@ mod tests {
 		let a: IpAddr = "192.0.2.10".parse().unwrap();
 		let b: IpAddr = "192.0.2.11".parse().unwrap();
 		assert!(misses.report(a, now));
-		assert!(misses.report(b, now), "a second camera is not silenced by the first");
+		assert!(
+			misses.report(b, now),
+			"a second camera is not silenced by the first"
+		);
 		assert!(!misses.report(a, now + Duration::from_secs(1)));
 	}
 
@@ -332,7 +342,11 @@ mod tests {
 			let ip: IpAddr = format!("192.0.2.{}", i % 251).parse().unwrap();
 			misses.report(ip, now + Duration::from_secs(i as u64));
 		}
-		assert!(misses.last.len() <= Misses::HOSTS, "{} entries", misses.last.len());
+		assert!(
+			misses.last.len() <= Misses::HOSTS,
+			"{} entries",
+			misses.last.len()
+		);
 	}
 
 	#[test]
@@ -341,7 +355,10 @@ mod tests {
 		// operator's file carries (the long one). While the rule was one-directional
 		// this matched nothing, and the push was discarded as unowned.
 		let mut cameras = HashMap::new();
-		cameras.insert("front".into(), handle_with_uid("front", Some("9527000FRONT0123-FW")));
+		cameras.insert(
+			"front".into(),
+			handle_with_uid("front", Some("9527000FRONT0123-FW")),
+		);
 		let h = match_camera_by_uid(&cameras, "9527000FRONT0123")
 			.expect("the short wire form matches the long configuration");
 		assert_eq!(h.name(), "front");
@@ -351,7 +368,10 @@ mod tests {
 	fn two_cameras_sharing_a_uid_root_do_not_cross() {
 		let mut cameras = HashMap::new();
 		cameras.insert("short".into(), handle_with_uid("short", Some("9527000A")));
-		cameras.insert("long".into(), handle_with_uid("long", Some("9527000ABCDEFG")));
+		cameras.insert(
+			"long".into(),
+			handle_with_uid("long", Some("9527000ABCDEFG")),
+		);
 		let h = match_camera_by_uid(&cameras, "9527000ABCDEFG").expect("the longest overlap wins");
 		assert_eq!(h.name(), "long");
 		let h = match_camera_by_uid(&cameras, "9527000A").expect("the exact one still wins");

@@ -25,8 +25,8 @@ use serde::Serialize;
 use crate::settings::Family;
 
 use super::{
-	DiscoveryAvailability, DiscoveryContext, DiscoveryDevice, Feature, availability_blocks,
-	cam_topic, config_topic, device_block, to_json, unique,
+	availability_blocks, cam_topic, config_topic, device_block, to_json, unique,
+	DiscoveryAvailability, DiscoveryContext, DiscoveryDevice, Feature,
 };
 
 /// An HA `number` entity: bounded `command_topic` + `state_topic`.
@@ -122,9 +122,7 @@ pub enum EntityKind {
 	/// `select` with closed options, exactly the texts the camera accepts.
 	Select(&'static [&'static str]),
 	/// Read-only `binary_sensor` on a camera `"1"`/`"0"`.
-	FlagSensor {
-		device_class: Option<&'static str>,
-	},
+	FlagSensor { device_class: Option<&'static str> },
 	/// Numeric or textual `sensor`, read-only.
 	StateSensor {
 		unit: Option<&'static str>,
@@ -185,7 +183,11 @@ impl EntitySpec {
 	/// family is in the id because several families have a
 	/// `enable` or `sensitivity` leaf.
 	pub fn unique_id(&self, ctx: &DiscoveryContext) -> String {
-		unique(ctx.topic_prefix, ctx.camera_name, &format!("{}_{}", self.family, self.leaf))
+		unique(
+			ctx.topic_prefix,
+			ctx.camera_name,
+			&format!("{}_{}", self.family, self.leaf),
+		)
 	}
 
 	/// The state topic the entity reads.
@@ -200,7 +202,11 @@ impl EntitySpec {
 		if is_read_only(kind) {
 			return None;
 		}
-		Some(cam_topic(ctx, "control", &format!("{}/{}", self.family, self.leaf)))
+		Some(cam_topic(
+			ctx,
+			"control",
+			&format!("{}/{}", self.family, self.leaf),
+		))
 	}
 
 	/// Builds `(config_topic, payload)` of the kind written in the table: the
@@ -238,14 +244,18 @@ impl EntitySpec {
 	/// it says what the number read means.
 	fn read_only_twin(&self) -> Option<EntityKind> {
 		Some(match self.kind {
-			EntityKind::Number { unit, .. } => {
-				EntityKind::StateSensor { unit, device_class: None, class: Some("measurement") }
-			}
+			EntityKind::Number { unit, .. } => EntityKind::StateSensor {
+				unit,
+				device_class: None,
+				class: Some("measurement"),
+			},
 			// A text and a choice are states like any other: no unit, no
 			// `state_class` (Home Assistant refuses measured non-numeric).
-			EntityKind::Text { .. } | EntityKind::Select(_) => {
-				EntityKind::StateSensor { unit: None, device_class: None, class: None }
-			}
+			EntityKind::Text { .. } | EntityKind::Select(_) => EntityKind::StateSensor {
+				unit: None,
+				device_class: None,
+				class: None,
+			},
 			EntityKind::Switch => EntityKind::OnOffSensor,
 			EntityKind::Button { .. } => return None,
 			lu @ (EntityKind::FlagSensor { .. }
@@ -399,7 +409,14 @@ impl EntitySpec {
 
 /// The days accepted by `<AutoReboot><weekDay>`, in display order.
 pub const WEEKDAYS: [&str; 8] = [
-	"everyday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
+	"everyday",
+	"Sunday",
+	"Monday",
+	"Tuesday",
+	"Wednesday",
+	"Thursday",
+	"Friday",
+	"Saturday",
 ];
 
 /// The OSD date formats.
@@ -432,7 +449,13 @@ pub const SPECS: &[EntitySpec] = &[
 		leaf: "general_volume",
 		label: "Speaker volume",
 		icon: Some("mdi:volume-high"),
-		kind: EntityKind::Number { min: 0.0, max: 100.0, step: 1.0, unit: Some("%"), slider: true },
+		kind: EntityKind::Number {
+			min: 0.0,
+			max: 100.0,
+			step: 1.0,
+			unit: Some("%"),
+			slider: true,
+		},
 	},
 	EntitySpec {
 		feature: Feature::Audio,
@@ -441,7 +464,13 @@ pub const SPECS: &[EntitySpec] = &[
 		leaf: "volume",
 		label: "Intercom volume (talk)",
 		icon: Some("mdi:walkie-talkie"),
-		kind: EntityKind::Number { min: 0.0, max: 100.0, step: 1.0, unit: Some("%"), slider: true },
+		kind: EntityKind::Number {
+			min: 0.0,
+			max: 100.0,
+			step: 1.0,
+			unit: Some("%"),
+			slider: true,
+		},
 	},
 	EntitySpec {
 		feature: Feature::Audio,
@@ -450,7 +479,13 @@ pub const SPECS: &[EntitySpec] = &[
 		leaf: "visitor_volume",
 		label: "Visitor volume",
 		icon: Some("mdi:volume-heart"),
-		kind: EntityKind::Number { min: 0.0, max: 100.0, step: 1.0, unit: Some("%"), slider: true },
+		kind: EntityKind::Number {
+			min: 0.0,
+			max: 100.0,
+			step: 1.0,
+			unit: Some("%"),
+			slider: true,
+		},
 	},
 	EntitySpec {
 		feature: Feature::Audio,
@@ -475,7 +510,13 @@ pub const SPECS: &[EntitySpec] = &[
 		leaf: "level",
 		label: "Force denoise",
 		icon: Some("mdi:tune-variant"),
-		kind: EntityKind::Number { min: 1.0, max: 100.0, step: 1.0, unit: Some("%"), slider: true },
+		kind: EntityKind::Number {
+			min: 1.0,
+			max: 100.0,
+			step: 1.0,
+			unit: Some("%"),
+			slider: true,
+		},
 	},
 	// ── Image (26 / 25) : curseurs 0-255 ────────────────────────────────
 	EntitySpec {
@@ -484,7 +525,13 @@ pub const SPECS: &[EntitySpec] = &[
 		leaf: "bright",
 		label: "Brightness",
 		icon: Some("mdi:brightness-7"),
-		kind: EntityKind::Number { min: 0.0, max: 255.0, step: 1.0, unit: None, slider: true },
+		kind: EntityKind::Number {
+			min: 0.0,
+			max: 255.0,
+			step: 1.0,
+			unit: None,
+			slider: true,
+		},
 	},
 	EntitySpec {
 		feature: Feature::Image,
@@ -492,7 +539,13 @@ pub const SPECS: &[EntitySpec] = &[
 		leaf: "contrast",
 		label: "Contrast",
 		icon: Some("mdi:contrast-box"),
-		kind: EntityKind::Number { min: 0.0, max: 255.0, step: 1.0, unit: None, slider: true },
+		kind: EntityKind::Number {
+			min: 0.0,
+			max: 255.0,
+			step: 1.0,
+			unit: None,
+			slider: true,
+		},
 	},
 	EntitySpec {
 		feature: Feature::Image,
@@ -500,7 +553,13 @@ pub const SPECS: &[EntitySpec] = &[
 		leaf: "saturation",
 		label: "Saturation",
 		icon: Some("mdi:water-opacity"),
-		kind: EntityKind::Number { min: 0.0, max: 255.0, step: 1.0, unit: None, slider: true },
+		kind: EntityKind::Number {
+			min: 0.0,
+			max: 255.0,
+			step: 1.0,
+			unit: None,
+			slider: true,
+		},
 	},
 	EntitySpec {
 		feature: Feature::Image,
@@ -508,7 +567,13 @@ pub const SPECS: &[EntitySpec] = &[
 		leaf: "hue",
 		label: "Hue",
 		icon: Some("mdi:palette"),
-		kind: EntityKind::Number { min: 0.0, max: 255.0, step: 1.0, unit: None, slider: true },
+		kind: EntityKind::Number {
+			min: 0.0,
+			max: 255.0,
+			step: 1.0,
+			unit: None,
+			slider: true,
+		},
 	},
 	EntitySpec {
 		feature: Feature::Image,
@@ -516,7 +581,13 @@ pub const SPECS: &[EntitySpec] = &[
 		leaf: "sharpen",
 		label: "Sharpness",
 		icon: Some("mdi:image-filter-center-focus"),
-		kind: EntityKind::Number { min: 0.0, max: 255.0, step: 1.0, unit: None, slider: true },
+		kind: EntityKind::Number {
+			min: 0.0,
+			max: 255.0,
+			step: 1.0,
+			unit: None,
+			slider: true,
+		},
 	},
 	EntitySpec {
 		feature: Feature::Image,
@@ -575,7 +646,13 @@ pub const SPECS: &[EntitySpec] = &[
 		label: "Motion sensitivity",
 		icon: Some("mdi:speedometer"),
 		// 0-50, higher = more sensitive (measured on the operator's doorbell).
-		kind: EntityKind::Number { min: 0.0, max: 50.0, step: 1.0, unit: None, slider: true },
+		kind: EntityKind::Number {
+			min: 0.0,
+			max: 50.0,
+			step: 1.0,
+			unit: None,
+			slider: true,
+		},
 	},
 	// ── PIR (212 / 213): the switch comes from `build_pir` ──────────────
 	EntitySpec {
@@ -587,7 +664,13 @@ pub const SPECS: &[EntitySpec] = &[
 		// `sensiValue` has no documented range; 0-100 is the bound
 		// used by the reference client, and the camera keeps what
 		// qu'elle accepte.
-		kind: EntityKind::Number { min: 0.0, max: 100.0, step: 1.0, unit: None, slider: true },
+		kind: EntityKind::Number {
+			min: 0.0,
+			max: 100.0,
+			step: 1.0,
+			unit: None,
+			slider: true,
+		},
 	},
 	EntitySpec {
 		feature: Feature::Pir,
@@ -600,7 +683,13 @@ pub const SPECS: &[EntitySpec] = &[
 		// range is the one the Reolink app exposes for this setting; the
 		// firmware announces its own bounds in `intervalSecMin`/`intervalSecMax`,
 		// visible in `status/pir/json`. A value outside the range does not leave.
-		kind: EntityKind::Number { min: 5.0, max: 120.0, step: 1.0, unit: Some("s"), slider: true },
+		kind: EntityKind::Number {
+			min: 5.0,
+			max: 120.0,
+			step: 1.0,
+			unit: Some("s"),
+			slider: true,
+		},
 	},
 	// ── NTP (38 / 39) ───────────────────────────────────────────────────
 	EntitySpec {
@@ -680,7 +769,13 @@ pub const SPECS: &[EntitySpec] = &[
 		leaf: "hour",
 		label: "Reboot hour",
 		icon: Some("mdi:clock-time-three-outline"),
-		kind: EntityKind::Number { min: 0.0, max: 23.0, step: 1.0, unit: Some("h"), slider: false },
+		kind: EntityKind::Number {
+			min: 0.0,
+			max: 23.0,
+			step: 1.0,
+			unit: Some("h"),
+			slider: false,
+		},
 	},
 	EntitySpec {
 		feature: Feature::AutoReboot,
@@ -688,7 +783,13 @@ pub const SPECS: &[EntitySpec] = &[
 		leaf: "minute",
 		label: "Reboot minute",
 		icon: Some("mdi:clock-time-three-outline"),
-		kind: EntityKind::Number { min: 0.0, max: 59.0, step: 1.0, unit: Some("min"), slider: false },
+		kind: EntityKind::Number {
+			min: 0.0,
+			max: 59.0,
+			step: 1.0,
+			unit: Some("min"),
+			slider: false,
+		},
 	},
 	// ── System (104 / 105) ──────────────────────────────────────────────
 	EntitySpec {
@@ -771,7 +872,11 @@ pub const SPECS: &[EntitySpec] = &[
 		icon: Some("mdi:wifi"),
 		// No unit: the protocol does not say whether `<signal>` is in dBm or
 		// en pourcents.
-		kind: EntityKind::StateSensor { unit: None, device_class: None, class: Some("measurement") },
+		kind: EntityKind::StateSensor {
+			unit: None,
+			device_class: None,
+			class: Some("measurement"),
+		},
 	},
 	// ── Battery: the cheap states of the 253 ────────────────────────────
 	EntitySpec {
@@ -816,7 +921,11 @@ pub const SPECS: &[EntitySpec] = &[
 		leaf: "charge_status",
 		label: "Charge status",
 		icon: Some("mdi:battery-charging"),
-		kind: EntityKind::StateSensor { unit: None, device_class: None, class: None },
+		kind: EntityKind::StateSensor {
+			unit: None,
+			device_class: None,
+			class: None,
+		},
 	},
 	EntitySpec {
 		feature: Feature::BatteryExtra,
@@ -824,7 +933,9 @@ pub const SPECS: &[EntitySpec] = &[
 		leaf: "low_power",
 		label: "Battery low",
 		icon: Some("mdi:battery-alert"),
-		kind: EntityKind::FlagSensor { device_class: Some("battery") },
+		kind: EntityKind::FlagSensor {
+			device_class: Some("battery"),
+		},
 	},
 	// ── Carillon (483-487 / 609 / 610) ─────────────────────────────────
 	EntitySpec {
@@ -835,7 +946,11 @@ pub const SPECS: &[EntitySpec] = &[
 		icon: Some("mdi:bell-outline"),
 		// JSON list. **No state at all when the camera refused**: "did not
 		// answer" must stay distinct from "empty list", which reads `[]`.
-		kind: EntityKind::StateSensor { unit: None, device_class: None, class: None },
+		kind: EntityKind::StateSensor {
+			unit: None,
+			device_class: None,
+			class: None,
+		},
 	},
 	EntitySpec {
 		feature: Feature::Chime,
@@ -851,7 +966,13 @@ pub const SPECS: &[EntitySpec] = &[
 		// The write goes out on 485 `setParam`, which only accepts `<volLevel>`
 		// if the `getParam` printed it — the usual "never invent a tag"
 		// rule applied on the write side, not here.
-		kind: EntityKind::Number { min: 0.0, max: 4.0, step: 1.0, unit: None, slider: true },
+		kind: EntityKind::Number {
+			min: 0.0,
+			max: 4.0,
+			step: 1.0,
+			unit: None,
+			slider: true,
+		},
 	},
 	EntitySpec {
 		feature: Feature::Chime,
@@ -865,7 +986,11 @@ pub const SPECS: &[EntitySpec] = &[
 		// `select` entity whose options were invented is exactly what
 		// this bridge refuses to publish. The identifiers the camera prints
 		// itself are published — see `melodies` just below.
-		kind: EntityKind::StateSensor { unit: None, device_class: None, class: None },
+		kind: EntityKind::StateSensor {
+			unit: None,
+			device_class: None,
+			class: None,
+		},
 	},
 	EntitySpec {
 		feature: Feature::Chime,
@@ -877,7 +1002,11 @@ pub const SPECS: &[EntitySpec] = &[
 		// (msg 486) and in its 485, copied as they came. It is the only melody
 		// list this bridge allows itself to publish: it comes from an
 		// answer, not from a table. Empty = cleared, never " 0 ".
-		kind: EntityKind::StateSensor { unit: None, device_class: None, class: None },
+		kind: EntityKind::StateSensor {
+			unit: None,
+			device_class: None,
+			class: None,
+		},
 	},
 	EntitySpec {
 		feature: Feature::Chime,
@@ -917,8 +1046,7 @@ pub fn build_feature_entities(
 			// read or written: it stays readable, indefinitely. The test
 			// `every_family_of_a_spec_is_known_of_parsing` checks that this
 			// case does not occur.
-			let writable =
-				Family::from_slug(spec.family).is_some_and(|f| writable.contains(&f));
+			let writable = Family::from_slug(spec.family).is_some_and(|f| writable.contains(&f));
 			spec.build_from(ctx, &friendly, writable)
 		})
 		.collect()
@@ -927,7 +1055,7 @@ pub fn build_feature_entities(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::discovery::{CameraCapabilitiesView, Presence, DiscoveryContext};
+	use crate::discovery::{CameraCapabilitiesView, DiscoveryContext, Presence};
 
 	static CAPS: CameraCapabilitiesView = CameraCapabilitiesView {
 		has_ptz: false,
@@ -992,7 +1120,7 @@ mod tests {
 			// We test the **modifiable** shape: it is the one that promises a
 			// control. The readable copy structurally has no
 			// `command_topic` (the `a_family_not_reread_publishes_without_a_command`
-//		// test checks that).
+			//		// test checks that).
 			if spec.command_topic(&c, &spec.kind).is_none() {
 				continue;
 			}
@@ -1052,13 +1180,11 @@ mod tests {
 		assert_eq!(v["mode"], "slider");
 		assert_eq!(v["unit_of_measurement"], "%");
 		assert_eq!(
-			v["command_topic"],
-			"bairelay/cam1/control/denoise/level",
+			v["command_topic"], "bairelay/cam1/control/denoise/level",
 			"the command goes back to the topic the dispatch listens on"
 		);
 		assert_eq!(
-			v["state_topic"],
-			"bairelay/cam1/status/denoise/level",
+			v["state_topic"], "bairelay/cam1/status/denoise/level",
 			"the state comes from the re-read published by the dispatch"
 		);
 		assert_eq!(
@@ -1126,7 +1252,10 @@ mod tests {
 			.find(|s| s.leaf == "ring")
 			.expect("spec chime/ring");
 		let (topic, payload) = spec.build(&c, "Porche");
-		assert_eq!(topic, "homeassistant/button/bairelay_cam1_chime_ring/config");
+		assert_eq!(
+			topic,
+			"homeassistant/button/bairelay_cam1_chime_ring/config"
+		);
 		let v: serde_json::Value = serde_json::from_slice(&payload).expect("json");
 		assert_eq!(v["payload_press"], "1");
 		assert_eq!(v["command_topic"], "bairelay/cam1/control/chime/ring");
@@ -1141,8 +1270,17 @@ mod tests {
 			.expect("spec autoreboot/weekday");
 		let (_, payload) = spec.build(&c, "Porche");
 		let v: serde_json::Value = serde_json::from_slice(&payload).expect("json");
-		let options: Vec<&str> = v["options"].as_array().expect("options").iter().map(|o| o.as_str().expect("str")).collect();
-		assert_eq!(options, WEEKDAYS.to_vec(), "the options are the protocol's texts, not labels");
+		let options: Vec<&str> = v["options"]
+			.as_array()
+			.expect("options")
+			.iter()
+			.map(|o| o.as_str().expect("str"))
+			.collect();
+		assert_eq!(
+			options,
+			WEEKDAYS.to_vec(),
+			"the options are the protocol's texts, not labels"
+		);
 	}
 
 	/// The three volumes of `audioCfg`: three entities, three identifiers, one
@@ -1157,9 +1295,21 @@ mod tests {
 		let attendus = [
 			// leaf, label, unique_id — the general volume's identifier is
 			// new, the other two are the ones already published at the operator's.
-			("general_volume", "Speaker volume", "bairelay_cam1_audio_general_volume"),
-			("volume", "Intercom volume (talk)", "bairelay_cam1_audio_volume"),
-			("visitor_volume", "Visitor volume", "bairelay_cam1_audio_visitor_volume"),
+			(
+				"general_volume",
+				"Speaker volume",
+				"bairelay_cam1_audio_general_volume",
+			),
+			(
+				"volume",
+				"Intercom volume (talk)",
+				"bairelay_cam1_audio_volume",
+			),
+			(
+				"visitor_volume",
+				"Visitor volume",
+				"bairelay_cam1_audio_visitor_volume",
+			),
 		];
 		let mut ids: Vec<&str> = Vec::new();
 		for (leaf, label, identifiant) in attendus {
@@ -1198,7 +1348,10 @@ mod tests {
 		let read: HashSet<Family> = [Family::Audio].into_iter().collect();
 
 		let published_entities = build_feature_entities(&c, Feature::Audio, &non_read);
-		assert!(!published_entities.is_empty(), "the audio family publishes nothing at all anymore");
+		assert!(
+			!published_entities.is_empty(),
+			"the audio family publishes nothing at all anymore"
+		);
 		let mut ids_read: Vec<String> = Vec::new();
 		for (topic, payload) in &published_entities {
 			let v: serde_json::Value = serde_json::from_slice(payload).expect("json");
@@ -1218,7 +1371,10 @@ mod tests {
 		let mut ids_modifs: Vec<String> = Vec::new();
 		for (topic, payload) in &writable {
 			let v: serde_json::Value = serde_json::from_slice(payload).expect("json");
-			assert!(v.get("command_topic").is_some(), "{topic} still offers no command");
+			assert!(
+				v.get("command_topic").is_some(),
+				"{topic} still offers no command"
+			);
 			ids_modifs.push(v["unique_id"].as_str().expect("unique_id").to_string());
 		}
 
@@ -1242,16 +1398,23 @@ mod tests {
 			.iter()
 			.find(|s| s.family == "audio" && s.leaf == "general_volume")
 			.expect("spec audio/general_volume");
-		let (topic, payload) = spec.build_from(&c, "Porche", false).expect("jumeau lisible");
+		let (topic, payload) = spec
+			.build_from(&c, "Porche", false)
+			.expect("jumeau lisible");
 		assert_eq!(
-			topic,
-			"homeassistant/sensor/bairelay_cam1_audio_general_volume/config",
+			topic, "homeassistant/sensor/bairelay_cam1_audio_general_volume/config",
 			"a read number is a sensor: the configuration topic changes segment"
 		);
 		let v: serde_json::Value = serde_json::from_slice(&payload).expect("json");
-		assert_eq!(v["unit_of_measurement"], "%", "the number read must stay a percentage");
+		assert_eq!(
+			v["unit_of_measurement"], "%",
+			"the number read must stay a percentage"
+		);
 		assert_eq!(v["state_class"], "measurement");
-		assert!(v.get("min").is_none() && v.get("max").is_none(), "bounds without writing");
+		assert!(
+			v.get("min").is_none() && v.get("max").is_none(),
+			"bounds without writing"
+		);
 		assert!(v.get("command_topic").is_none());
 
 		// A switch becomes a binary_sensor that reads the texts the bridge
@@ -1261,7 +1424,9 @@ mod tests {
 			.iter()
 			.find(|s| s.family == "audio" && s.leaf == "visitor_loudspeaker")
 			.expect("spec audio/visitor_loudspeaker");
-		let (topic, payload) = switch.build_from(&c, "Porche", false).expect("jumeau lisible");
+		let (topic, payload) = switch
+			.build_from(&c, "Porche", false)
+			.expect("jumeau lisible");
 		assert_eq!(
 			topic,
 			"homeassistant/binary_sensor/bairelay_cam1_audio_visitor_loudspeaker/config"
@@ -1291,12 +1456,23 @@ mod tests {
 				continue;
 			}
 			seen += 1;
-			let (_, payload) = spec.build_from(&c, "Porche", false).expect("jumeau lisible");
+			let (_, payload) = spec
+				.build_from(&c, "Porche", false)
+				.expect("jumeau lisible");
 			let v: serde_json::Value = serde_json::from_slice(&payload).expect("json");
 			let spec = format!("{}/{}", spec.family, spec.leaf);
-			assert!(v.get("state_class").is_none(), "{spec} measured when it is text");
-			assert!(v.get("unit_of_measurement").is_none(), "{spec} carries a unit");
-			assert!(v.get("options").is_none(), "{spec} offers choices without a command");
+			assert!(
+				v.get("state_class").is_none(),
+				"{spec} measured when it is text"
+			);
+			assert!(
+				v.get("unit_of_measurement").is_none(),
+				"{spec} carries a unit"
+			);
+			assert!(
+				v.get("options").is_none(),
+				"{spec} offers choices without a command"
+			);
 			assert!(
 				v.get("command_topic").is_none(),
 				"{spec} promises a command it does not have at this stage"
@@ -1323,20 +1499,17 @@ mod tests {
 			});
 			assert_eq!(blocs.len(), 2, "{}.{} : {blocs:?}", spec.family, spec.leaf);
 			assert_eq!(
-				blocs[0]["topic"],
-				"bairelay/status",
+				blocs[0]["topic"], "bairelay/status",
 				"{}.{}: the bridge block",
 				spec.family, spec.leaf
 			);
 			assert_eq!(
-				blocs[1]["topic"],
-				"bairelay/cam1/presence",
+				blocs[1]["topic"], "bairelay/cam1/presence",
 				"{}.{}: the presence block",
 				spec.family, spec.leaf
 			);
 			assert_eq!(
-				blocs[1]["payload_available"],
-				"reachable",
+				blocs[1]["payload_available"], "reachable",
 				"{}.{}",
 				spec.family, spec.leaf
 			);
@@ -1354,28 +1527,61 @@ mod tests {
 	fn every_spec_label_and_topic_segment_is_english() {
 		for feature in Feature::ALL {
 			for spec in specs_for(feature) {
-				for (what, value) in
-					[("label", spec.label), ("family", spec.family), ("leaf", spec.leaf), ("unique id parts", spec.leaf)]
-				{
-					assert!(value.is_ascii(), "{what} is not ascii on the wire: {value:?}");
+				for (what, value) in [
+					("label", spec.label),
+					("family", spec.family),
+					("leaf", spec.leaf),
+					("unique id parts", spec.leaf),
+				] {
+					assert!(
+						value.is_ascii(),
+						"{what} is not ascii on the wire: {value:?}"
+					);
 					let lowered = value.to_lowercase();
-						let bad: Vec<&str> = lowered
+					let bad: Vec<&str> = lowered
 						.split(|c: char| !c.is_alphabetic() && c != '-')
 						.filter(|w| {
 							[
-								"la", "les", "des", "du", "une", "est", "dans", "pour", "sur", "par", "avec", "sans",
+								"la",
+								"les",
+								"des",
+								"du",
+								"une",
+								"est",
+								"dans",
+								"pour",
+								"sur",
+								"par",
+								"avec",
+								"sans",
 								// The French words below are the guard's own data: they are the strings this test has
 								// to catch in published text. They stay in the language they detect.
-								"que", "qui", "pas", "plus", "interphone", "caméra", "reglages", "réglages",
-								"balise", "motif", "famille", "lecture", "écriture", "carillon", "sonnerie", "muet",
+								"que",
+								"qui",
+								"pas",
+								"plus",
+								"interphone",
+								"caméra",
+								"reglages",
+								"réglages",
+								"balise",
+								"motif",
+								"famille",
+								"lecture",
+								"écriture",
+								"carillon",
+								"sonnerie",
+								"muet",
 							]
 							.contains(w)
 						})
 						.collect();
-					assert!(bad.is_empty(), "spec of {feature:?} would publish french: {what} = {value:?} ({bad:?})");
+					assert!(
+						bad.is_empty(),
+						"spec of {feature:?} would publish french: {what} = {value:?} ({bad:?})"
+					);
 				}
 			}
 		}
 	}
-
 }

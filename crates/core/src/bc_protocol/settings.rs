@@ -30,13 +30,13 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use super::set_helpers::{SET_QUIRK_TIMEOUT, await_set_reply_with_quirk};
+use super::set_helpers::{await_set_reply_with_quirk, SET_QUIRK_TIMEOUT};
 use super::{BcCamera, Error, Result};
 use crate::bc::{model::*, xml::*};
 
 #[cfg(test)]
 use crate::bc_protocol::connection::mock::{
-	reply_200_empty, reply_200_xml, reply_err_code, inspect_xml, MockConnection,
+	inspect_xml, reply_200_empty, reply_200_xml, reply_err_code, MockConnection,
 };
 
 /// The two blocks the image answer (26) brings together, and that setter
@@ -48,7 +48,7 @@ pub struct ImageCfg {
 	pub video_input: VideoInput,
 	/// `<InputAdvanceCfg>`: exposure, scene, mains frequency. `None`
 	/// when the camera only printed `<VideoInput>` — in which case only that
-/// block goes back to the 25.
+	/// block goes back to the 25.
 	pub advance: Option<InputAdvanceCfg>,
 }
 
@@ -159,7 +159,10 @@ impl BcCamera {
 				Some(channel) => {
 					let mut ext = Extension::default();
 					ext.channel_id = Some(channel);
-					ModernMsg { extension: Some(ext), payload: None }
+					ModernMsg {
+						extension: Some(ext),
+						payload: None,
+					}
 				}
 			}),
 		};
@@ -368,11 +371,12 @@ impl BcCamera {
 	/// setter is the **smaller** of the two.
 	pub async fn get_auto_reboot(&self) -> Result<AutoReboot> {
 		let msg = self.raw_get(MSG_ID_GET_AUTO_REBOOT).await?;
-		Self::settings_block(msg, |xml| xml.auto_reboot.clone())
-			.map_err(|msg| Error::UnintelligibleReply {
+		Self::settings_block(msg, |xml| xml.auto_reboot.clone()).map_err(|msg| {
+			Error::UnintelligibleReply {
 				reply: Arc::new(msg),
 				why: "Expected AutoReboot xml but it was not received",
-			})
+			}
+		})
 	}
 
 	/// Writes `<AutoReboot>` (msg 100) then re-reads (101). A `weekDay` outside
@@ -397,11 +401,12 @@ impl BcCamera {
 	/// microphone mute; this is the closest thing to it.
 	pub async fn get_ai_denoise(&self) -> Result<AiDenoise> {
 		let msg = self.raw_get(MSG_ID_GET_AI_DENOISE).await?;
-		Self::settings_block(msg, |xml| xml.ai_denoise.clone())
-			.map_err(|msg| Error::UnintelligibleReply {
+		Self::settings_block(msg, |xml| xml.ai_denoise.clone()).map_err(|msg| {
+			Error::UnintelligibleReply {
 				reply: Arc::new(msg),
 				why: "Expected aiDenoise xml but it was not received",
-			})
+			}
+		})
 	}
 
 	/// Writes `<aiDenoise>` (msg 440) then re-reads (439). The case of the version
@@ -428,11 +433,12 @@ impl BcCamera {
 	/// It is also the only way to know **without waking it up**.
 	pub async fn get_sleep_state(&self) -> Result<SleepState> {
 		let msg = self.raw_get(MSG_ID_GET_SLEEP_STATE).await?;
-		Self::settings_block(msg, |xml| xml.sleep_state.clone())
-			.map_err(|msg| Error::UnintelligibleReply {
+		Self::settings_block(msg, |xml| xml.sleep_state.clone()).map_err(|msg| {
+			Error::UnintelligibleReply {
 				reply: Arc::new(msg),
 				why: "Expected sleepState xml but it was not received",
-			})
+			}
+		})
 	}
 
 	/// Reads `<WifiSignal>` (msg 115). The unit of `<signal>` is documented
@@ -443,11 +449,12 @@ impl BcCamera {
 	/// point's key in it, and an MQTT state is readable by the whole broker.
 	pub async fn get_wifi_signal(&self) -> Result<WifiSignal> {
 		let msg = self.raw_get(MSG_ID_GET_WIFI_SIGNAL).await?;
-		Self::settings_block(msg, |xml| xml.wifi_signal.clone())
-			.map_err(|msg| Error::UnintelligibleReply {
+		Self::settings_block(msg, |xml| xml.wifi_signal.clone()).map_err(|msg| {
+			Error::UnintelligibleReply {
 				reply: Arc::new(msg),
 				why: "Expected WifiSignal xml but it was not received",
-			})
+			}
+		})
 	}
 
 	// ── Image (26 / 25) ─────────────────────────────────────────────────
@@ -597,11 +604,12 @@ impl BcCamera {
 	/// the design, not in the call.
 	pub async fn get_privacy_masks(&self) -> Result<Shelter> {
 		let msg = self.raw_get(MSG_ID_GET_PRIVACY_MASK).await?;
-		Self::settings_block(msg, |xml| xml.shelter.clone())
-			.map_err(|msg| Error::UnintelligibleReply {
+		Self::settings_block(msg, |xml| xml.shelter.clone()).map_err(|msg| {
+			Error::UnintelligibleReply {
 				reply: Arc::new(msg),
 				why: "Expected Shelter xml but it was not received",
-			})
+			}
+		})
 	}
 
 	// ── Daylight saving (106 / 107) ─────────────────────────────────────
@@ -609,8 +617,8 @@ impl BcCamera {
 	/// Writes `<Dst>` (msg 107) then re-reads (106) and returns the re-read.
 	///
 	/// `cfg` must come from [`get_dst`](Self::get_dst): the calendar
-/// (`startMonth`, `startWeekIndex`, `startWeekday`, …) goes back intact, only
-/// the touched tag changes.
+	/// (`startMonth`, `startWeekIndex`, `startWeekday`, …) goes back intact, only
+	/// the touched tag changes.
 	pub async fn set_dst(&self, cfg: &Dst) -> Result<Dst> {
 		self.raw_set(
 			MSG_ID_SET_DST,
@@ -633,11 +641,12 @@ impl BcCamera {
 	/// three different things.
 	pub async fn get_general(&self) -> Result<SystemGeneral> {
 		let msg = self.raw_get(MSG_ID_GET_GENERAL).await?;
-		Self::settings_block(msg, |xml| xml.system_general.clone())
-			.map_err(|msg| Error::UnintelligibleReply {
+		Self::settings_block(msg, |xml| xml.system_general.clone()).map_err(|msg| {
+			Error::UnintelligibleReply {
 				reply: Arc::new(msg),
 				why: "Reply did not contain a SystemGeneral block",
-			})
+			}
+		})
 	}
 
 	/// Writes `<SystemGeneral>` (msg 105) **without touching the clock**, then re-reads
@@ -752,7 +761,10 @@ mod tests {
 		// camera wrote under its code — it is the only trace that says
 		// "wrong shape" or "family absent".
 		if let Error::CameraRefused { detail, .. } = &err {
-			assert!(!detail.is_empty(), "the read refusal must carry the camera answer");
+			assert!(
+				!detail.is_empty(),
+				"the read refusal must carry the camera answer"
+			);
 		}
 	}
 
@@ -955,7 +967,11 @@ mod tests {
 					"25 must receive VideoInput AND InputAdvanceCfg"
 				);
 				let v = sent.video_input.as_ref().expect("<VideoInput>");
-				assert_eq!(v.sharpen.as_deref(), Some("90"), "the patched slider goes back");
+				assert_eq!(
+					v.sharpen.as_deref(),
+					Some("90"),
+					"the patched slider goes back"
+				);
 				assert_eq!(v.bright.as_deref(), Some("128"), "the others go back");
 				assert!(
 					v.corridor_mode.is_none(),
@@ -1067,7 +1083,11 @@ mod tests {
 				assert_eq!(dn.enable.as_deref(), Some("0"), "the patched tag");
 				assert_eq!(dn.top_left_x.as_deref(), Some("1"));
 				assert_eq!(dn.top_left_y.as_deref(), Some("1"));
-				assert_eq!(cn.top_left_y.as_deref(), Some("65535"), "the 16.16 values go back");
+				assert_eq!(
+					cn.top_left_y.as_deref(),
+					Some("65535"),
+					"the 16.16 values go back"
+				);
 				assert_eq!(cn.name.as_deref(), Some("Porch"), "the name goes back");
 				reply_200_empty(req)
 			})
@@ -1226,7 +1246,10 @@ mod tests {
 					Some(0),
 					"without the channel in the extension, the camera answers 400 with no body"
 				);
-				assert_eq!(req.meta.channel_id, 0, "the header must carry the same channel");
+				assert_eq!(
+					req.meta.channel_id, 0,
+					"the header must carry the same channel"
+				);
 				md_reply(req)
 			})
 			.build()
@@ -1269,7 +1292,10 @@ mod tests {
 		let err = cam.set_motion_cfg(&cfg).await.expect_err("refused");
 		match err {
 			Error::Usage(msg) => {
-				assert!(msg.contains("MdAlarm"), "the refusal names the tag read: {msg}")
+				assert!(
+					msg.contains("MdAlarm"),
+					"the refusal names the tag read: {msg}"
+				)
 			}
 			other => panic!("attendu Usage, obtenu {other:?}"),
 		}
@@ -1522,7 +1548,8 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn set_general_marks_a_rename_only_when_nothing_else_changed() {		let mock = MockConnection::new()
+	async fn set_general_marks_a_rename_only_when_nothing_else_changed() {
+		let mock = MockConnection::new()
 			.expect_msg(MSG_ID_SET_GENERAL)
 			.reply_with(|req| {
 				let sent = inspect_xml(req);
@@ -1564,7 +1591,10 @@ mod tests {
 		};
 		let wire = quick_xml::se::to_string(&xml).expect("infaillible");
 		assert!(wire.starts_with("<body"), "body wrapped: {wire}");
-		assert!(wire.contains(r#"<Ntp version="1.1">"#), "case of <Ntp>: {wire}");
+		assert!(
+			wire.contains(r#"<Ntp version="1.1">"#),
+			"case of <Ntp>: {wire}"
+		);
 		assert!(
 			wire.contains(r#"<aiDenoise Version="1.1">"#),
 			"the capital version attribute must go back as it stands: {wire}"
@@ -1651,23 +1681,36 @@ impl RawRequest {
 
 	/// Extension with `<channelId>`, the shape of the commands that do pass.
 	pub fn channel(n: u8) -> Self {
-		Self { extension_channel: Some(n), ..Default::default() }
+		Self {
+			extension_channel: Some(n),
+			..Default::default()
+		}
 	}
 
 	/// Extension with `<rfId>`, the PIR's addressing.
 	pub fn rf(n: u8) -> Self {
-		Self { extension_rf: Some(n), ..Default::default() }
+		Self {
+			extension_rf: Some(n),
+			..Default::default()
+		}
 	}
 
 	/// A body that names the block, without an extension.
 	pub fn body(xml: BcXml) -> Self {
-		Self { body: Some(xml), ..Default::default() }
+		Self {
+			body: Some(xml),
+			..Default::default()
+		}
 	}
 
 	/// The full shape the reference clients expect: extension
 	/// **and** body.
 	pub fn channel_and_body(n: u8, xml: BcXml) -> Self {
-		Self { extension_channel: Some(n), body: Some(xml), ..Default::default() }
+		Self {
+			extension_channel: Some(n),
+			body: Some(xml),
+			..Default::default()
+		}
 	}
 }
 

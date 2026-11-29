@@ -89,7 +89,9 @@ mod tests {
 		for dir in ["src", "crates/mqtt/src", "crates/core/src"] {
 			let mut stack = vec![root.join(dir)];
 			while let Some(d) = stack.pop() {
-				let Ok(rd) = std::fs::read_dir(&d) else { continue };
+				let Ok(rd) = std::fs::read_dir(&d) else {
+					continue;
+				};
 				for e in rd.flatten() {
 					let p = e.path();
 					if p.is_dir() {
@@ -99,7 +101,9 @@ mod tests {
 					if p.extension().and_then(|x| x.to_str()) != Some("rs") {
 						continue;
 					}
-					let Ok(text) = std::fs::read_to_string(&p) else { continue };
+					let Ok(text) = std::fs::read_to_string(&p) else {
+						continue;
+					};
 					files += 1;
 					let mut it = text.chars().peekable();
 					while let Some(c) = it.next() {
@@ -125,7 +129,10 @@ mod tests {
 				}
 			}
 		}
-		assert!(files > 60, "only {files} source files read: the workspace moved?");
+		assert!(
+			files > 60,
+			"only {files} source files read: the workspace moved?"
+		);
 
 		let needle = |raw: &str| -> String {
 			// a cell may *start* by quoting the exact text it means ("`value` (a note)"):
@@ -140,7 +147,9 @@ mod tests {
 			};
 			let s = s.replace('`', "");
 			let s = s.split('…').next().unwrap_or("").to_string();
-			s.trim().trim_end_matches([':', ',', ';', '-', ' ']).to_string()
+			s.trim()
+				.trim_end_matches([':', ',', ';', '-', ' '])
+				.to_string()
 		};
 
 		let mut problems: Vec<String> = Vec::new();
@@ -172,18 +181,24 @@ mod tests {
 		for dir in ["src", "crates/mqtt/src"] {
 			let mut stack = vec![root.join(dir)];
 			while let Some(d) = stack.pop() {
-				let Ok(rd) = std::fs::read_dir(&d) else { continue };
+				let Ok(rd) = std::fs::read_dir(&d) else {
+					continue;
+				};
 				for e in rd.flatten() {
 					let p = e.path();
 					if p.is_dir() {
 						stack.push(p);
 						continue;
 					}
-					let Some(name) = p.file_name().and_then(|x| x.to_str()) else { continue };
+					let Some(name) = p.file_name().and_then(|x| x.to_str()) else {
+						continue;
+					};
 					if !name.ends_with(".rs") {
 						continue;
 					}
-					let Ok(text) = std::fs::read_to_string(&p) else { continue };
+					let Ok(text) = std::fs::read_to_string(&p) else {
+						continue;
+					};
 					for (i, line) in text.lines().enumerate() {
 						let d = line.trim();
 						// a declaration only: the doc comments and the scanning code in
@@ -217,7 +232,10 @@ mod tests {
 							continue;
 						}
 						let rel = p.strip_prefix(root).unwrap_or(&p).display().to_string();
-						if !listed.iter().any(|l| l.contains(&value) || value.contains(l.as_str())) {
+						if !listed
+							.iter()
+							.any(|l| l.contains(&value) || value.contains(l.as_str()))
+						{
 							problems.push(format!(
 								"{rel} publishes the reason {value:?} and the reasons table has no \
 								 row for it: an operator reading status/<family>/reason will meet a \
@@ -244,8 +262,9 @@ mod tests {
 
 	use crate::burst::{Stop, Wake};
 	use crate::settings::{
-		REASON_AI_NO_TAG, REASON_CHIME_NO_ENTRY, REASON_CHIME_NO_ID, REASON_NO_LOCK, REASON_NO_OSDCHANNEL,
-		REASON_NO_SESSION, REASON_READ_ONLY, REASON_TIMEOUT, REASON_TRANSIENT,
+		REASON_AI_NO_TAG, REASON_CHIME_NO_ENTRY, REASON_CHIME_NO_ID, REASON_NO_LOCK,
+		REASON_NO_OSDCHANNEL, REASON_NO_SESSION, REASON_READ_ONLY, REASON_TIMEOUT,
+		REASON_TRANSIENT,
 	};
 	use bairelay_mqtt::settings::Family;
 
@@ -254,26 +273,83 @@ mod tests {
 	/// `state` exist in both languages, and a guard that cries wolf gets silenced
 	/// inside a month.
 	const FRENCH: &[&str] = &[
-		"la", "les", "des", "du", "une", "est", "dans", "pour", "sur", "par", "avec", "sans", "que", "qui", "pas",
-		"plus", "tres", "tout", "toute", "autre", "chaque", "comme", "aussi", "donc", "mais", "seul", "seule",
-		"caméra", "refusé", "réponse", "reglages", "réglages", "balise", "aucun", "aucune", "rien", "toujours",
-		"jamais", "encore", "voici", "veut", "peut", "faire", "dit", "nomme", "publie", "motif", "famille",
-		"familles", "lecture", "écriture", "sauf", "touche", "arrive", "restent", "revient",
+		"la",
+		"les",
+		"des",
+		"du",
+		"une",
+		"est",
+		"dans",
+		"pour",
+		"sur",
+		"par",
+		"avec",
+		"sans",
+		"que",
+		"qui",
+		"pas",
+		"plus",
+		"tres",
+		"tout",
+		"toute",
+		"autre",
+		"chaque",
+		"comme",
+		"aussi",
+		"donc",
+		"mais",
+		"seul",
+		"seule",
+		"caméra",
+		"refusé",
+		"réponse",
+		"reglages",
+		"réglages",
+		"balise",
+		"aucun",
+		"aucune",
+		"rien",
+		"toujours",
+		"jamais",
+		"encore",
+		"voici",
+		"veut",
+		"peut",
+		"faire",
+		"dit",
+		"nomme",
+		"publie",
+		"motif",
+		"famille",
+		"familles",
+		"lecture",
+		"écriture",
+		"sauf",
+		"touche",
+		"arrive",
+		"restent",
+		"revient",
 	];
 
 	/// Asserts one published value: printable ascii, and no french word in it.
 	pub(crate) fn published_value_is_english(what: &str, value: &str) {
-		assert!(value.is_ascii(), "{what} is not ascii on the wire: {value:?}");
+		assert!(
+			value.is_ascii(),
+			"{what} is not ascii on the wire: {value:?}"
+		);
 		assert!(
 			value.chars().all(|c| c.is_ascii_graphic() || c == ' '),
 			"{what} carries a control character: {value:?}"
 		);
 		let lowered = value.to_lowercase();
-			let bad: Vec<&str> = lowered
+		let bad: Vec<&str> = lowered
 			.split(|c: char| !c.is_alphabetic() && c != '-')
 			.filter(|w| FRENCH.contains(w))
 			.collect();
-		assert!(bad.is_empty(), "{what} would publish french to Home Assistant: {value:?} contains {bad:?}");
+		assert!(
+			bad.is_empty(),
+			"{what} would publish french to Home Assistant: {value:?} contains {bad:?}"
+		);
 	}
 
 	#[test]

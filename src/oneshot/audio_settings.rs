@@ -352,17 +352,16 @@ mod tests {
 	fn audio_settings_missing_doorbell_tag_is_a_usage_error_not_an_addition() {
 		let mut cfg = block();
 		cfg.talk_and_reply_volume = None;
-		let err = present(
-			cfg.talk_and_reply_volume.as_deref(),
-			TAG_INTERCOM,
-			"--talk",
-		)
-		.expect_err("a tag the camera didn't print may not be invented");
+		let err = present(cfg.talk_and_reply_volume.as_deref(), TAG_INTERCOM, "--talk")
+			.expect_err("a tag the camera didn't print may not be invented");
 		let msg = format!("{:#}", err);
 		assert!(msg.contains(TAG_INTERCOM), "{msg}");
 		assert!(msg.contains("--talk"), "{msg}");
 		// A tag that is present is copied out verbatim, including an empty one.
-		assert_eq!(present(Some(""), TAG_MESSAGES, "--visitor-volume").unwrap(), "");
+		assert_eq!(
+			present(Some(""), TAG_MESSAGES, "--visitor-volume").unwrap(),
+			""
+		);
 	}
 
 	#[test]

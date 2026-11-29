@@ -58,7 +58,9 @@ impl BcCamera {
 			Err(_elapsed) => {
 				// Silent firmware: the 11 went out, which is the part that
 				// mattered. Let the caller finish its cleanup.
-				log::debug!("talk stop: no reply to msg 11 within 1.5 s, assuming the camera let go");
+				log::debug!(
+					"talk stop: no reply to msg 11 within 1.5 s, assuming the camera let go"
+				);
 				return Ok(());
 			}
 		};
@@ -850,7 +852,10 @@ mod tests {
 			vec!["followVideoStream".to_string()]
 		);
 		assert_eq!(ability.audio_config_list[0].audio_config.len(), 1);
-		assert_eq!(ability.audio_config_list[0].audio_config[0].audio_type, "adpcm");
+		assert_eq!(
+			ability.audio_config_list[0].audio_config[0].audio_type,
+			"adpcm"
+		);
 	}
 
 	#[tokio::test]

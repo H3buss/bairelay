@@ -247,7 +247,10 @@ fn apply_gain(bytes: &mut [u8], gain: f32) {
 /// so every field the camera would have reported stays at zero rather than
 /// claiming a format the session never had.
 fn no_session(idle: Duration, reason: EndReason) -> Outcome {
-	tracing::info!("audio-bridge: no microphone bytes, camera never contacted ({})", reason.label());
+	tracing::info!(
+		"audio-bridge: no microphone bytes, camera never contacted ({})",
+		reason.label()
+	);
 	Outcome::AudioBridge {
 		bursts: 0,
 		blocks: 0,
@@ -409,7 +412,10 @@ pub async fn run(
 		let (tx, rx) = bairelay_neolink_core::crossbeam_channel::unbounded::<Vec<u8>>();
 		let stream = cam.talk_stream(rx, neg.talk_config.clone());
 		tokio::pin!(stream);
-		tracing::debug!("audio-bridge: burst {bursts} open ({} B blocks)", neg.block_bytes);
+		tracing::debug!(
+			"audio-bridge: burst {bursts} open ({} B blocks)",
+			neg.block_bytes
+		);
 
 		let mut feed = first;
 		// One line per second: what the bridge produced, what the camera still
@@ -426,7 +432,7 @@ pub async fn run(
 		let stop: Stop = loop {
 			if let Err(SendLost) = pump.feed(&feed, &tx) {
 				break Stop::SessionEnded(Err(
-					"the talk session closed while audio was being fed".to_string(),
+					"the talk session closed while audio was being fed".to_string()
 				));
 			}
 			if tx.len() > max_queued_blocks {
@@ -653,7 +659,9 @@ mod tests {
 		// Two bursts with different sample values (257 and 127), so a block
 		// header says which burst its first sample came from.
 		let loud: Vec<u8> = vec![0x01u8; 3000];
-		let next: Vec<u8> = (0..2050).map(|i| if i % 2 == 0 { 0x7F } else { 0x00 }).collect();
+		let next: Vec<u8> = (0..2050)
+			.map(|i| if i % 2 == 0 { 0x7F } else { 0x00 })
+			.collect();
 
 		// Control: the same two feeds *without* a reset. The second block then
 		// starts from the first burst's leftover samples — proof that the

@@ -111,7 +111,8 @@ impl Guard {
 	/// The session arrived: this read paid for a session, so it earns its interval
 	/// before the next one.
 	fn mark_paid(&self, at: Instant) {
-		*self.last_paid
+		*self
+			.last_paid
 			.lock()
 			.unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(at);
 	}
@@ -139,9 +140,11 @@ pub(crate) fn try_once(
 	cancel: &CancellationToken,
 ) -> bool {
 	if !guard.reserve(interval, Instant::now()) {
-		tracing::debug!("poll: no start cam={} (one is running, or the last session is younger than {} s)",
+		tracing::debug!(
+			"poll: no start cam={} (one is running, or the last session is younger than {} s)",
 			handle.name(),
-			interval.as_secs());
+			interval.as_secs()
+		);
 		return false;
 	}
 	let cancel = cancel.clone();
@@ -150,7 +153,12 @@ pub(crate) fn try_once(
 }
 
 /// The body of the read, once the guard is reserved.
-async fn run_task(guard: Arc<Guard>, handle: Arc<CameraHandle>, hold: Duration, cancel: CancellationToken) {
+async fn run_task(
+	guard: Arc<Guard>,
+	handle: Arc<CameraHandle>,
+	hold: Duration,
+	cancel: CancellationToken,
+) {
 	/// The flag is given back whatever happens: a task cancelled in the middle of
 	/// an `await` must not lock the camera forever.
 	struct Release(Arc<Guard>);
@@ -172,8 +180,10 @@ async fn run_task(guard: Arc<Guard>, handle: Arc<CameraHandle>, hold: Duration, 
 	// That is exactly what we want to see when a session lasts four minutes
 	// instead of thirty seconds.
 	let wake_guard = handle.wake_lock().acquire();
-	tracing::debug!("poll: wake lock taken cam={cam} locks={}",
-		handle.wake_lock().count());
+	tracing::debug!(
+		"poll: wake lock taken cam={cam} locks={}",
+		handle.wake_lock().count()
+	);
 
 	let ceiling = start + hold + HOLD_AFTER_SESSION;
 	let mut deadline = start + hold;

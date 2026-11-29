@@ -69,7 +69,7 @@ use crate::bc::xml::*;
 
 #[cfg(test)]
 use crate::bc_protocol::connection::mock::{
-	reply_200_empty, reply_200_xml, reply_err_code, inspect_xml, MockConnection,
+	inspect_xml, reply_200_empty, reply_200_xml, reply_err_code, MockConnection,
 	MockConnectionBuilder,
 };
 
@@ -121,7 +121,10 @@ impl BcCamera {
 		// -- 483: hardwired chime. Soft: what a wireless-only install answers
 		// here is unknown, and a refusal must not sink the rest of the read.
 		let msg_ctrl = self
-			.ding_dong_msg(MSG_ID_DING_DONG_CTRL, Some(BcXml::body_ding_dong_ctrl_get()))
+			.ding_dong_msg(
+				MSG_ID_DING_DONG_CTRL,
+				Some(BcXml::body_ding_dong_ctrl_get()),
+			)
 			.await?;
 		let ctrl = self.soft_block(&msg_ctrl, "dingdongCtrl", |xml| xml.dingdong_ctrl.clone());
 
@@ -166,7 +169,10 @@ impl BcCamera {
 		let mut silent = None;
 		if let Some(id) = chime_id.as_deref() {
 			let msg_opt = self
-				.ding_dong_msg(MSG_ID_DING_DONG_OPT, Some(BcXml::body_ding_dong_opt_get(id)))
+				.ding_dong_msg(
+					MSG_ID_DING_DONG_OPT,
+					Some(BcXml::body_ding_dong_opt_get(id)),
+				)
 				.await?;
 			params = self.soft_block(&msg_opt, "dingdongDeviceOpt", |xml| {
 				xml.dingdong_device_opt.clone()
@@ -265,17 +271,32 @@ impl BcCamera {
 			})?;
 			for (tag, want, fresh) in [
 				("name", want.name.as_deref(), base.name.as_deref()),
-				("volLevel", want.vol_level.as_deref(), base.vol_level.as_deref()),
-				("ledState", want.led_state.as_deref(), base.led_state.as_deref()),
+				(
+					"volLevel",
+					want.vol_level.as_deref(),
+					base.vol_level.as_deref(),
+				),
+				(
+					"ledState",
+					want.led_state.as_deref(),
+					base.led_state.as_deref(),
+				),
 			] {
 				if want.is_some() && fresh.is_none() {
-					return Err(usage("write", format!(
+					return Err(usage(
+						"write",
+						format!(
 						"this chime's block has no <{tag}> tag, and a tag the firmware did not print is never added"
-					)));
+					),
+					));
 				}
 			}
 			let frame = DingDongDeviceOpt {
-				version: if base.version.is_empty() { xml_ver() } else { base.version.clone() },
+				version: if base.version.is_empty() {
+					xml_ver()
+				} else {
+					base.version.clone()
+				},
 				opt: Some("setParam".into()),
 				id: Some(id.into()),
 				name: patched(&want.name, &base.name),
@@ -315,7 +336,11 @@ impl BcCamera {
 				}
 			}
 			let frame = DingDongCtrl {
-				version: if base.version.is_empty() { xml_ver() } else { base.version.clone() },
+				version: if base.version.is_empty() {
+					xml_ver()
+				} else {
+					base.version.clone()
+				},
 				// `body_with_ding_dong_ctrl` stamps opt and bsave.
 				opt: None,
 				bsave: base.bsave.clone(),
@@ -334,8 +359,11 @@ impl BcCamera {
 				|| frame.enable != base.enable
 				|| frame.time != base.time
 			{
-				self.ding_dong_write(MSG_ID_DING_DONG_CTRL, BcXml::body_with_ding_dong_ctrl(&frame))
-					.await?;
+				self.ding_dong_write(
+					MSG_ID_DING_DONG_CTRL,
+					BcXml::body_with_ding_dong_ctrl(&frame),
+				)
+				.await?;
 				wrote = true;
 			}
 		}
@@ -353,17 +381,28 @@ impl BcCamera {
 				));
 			}
 			if want.time.is_some() && want.time != base.time {
-				let id = base.id.clone().or_else(|| fresh.chime_id.clone()).ok_or_else(|| {
-					usage("write", "no chime id available for the silent-mode frame")
-				})?;
+				let id = base
+					.id
+					.clone()
+					.or_else(|| fresh.chime_id.clone())
+					.ok_or_else(|| {
+						usage("write", "no chime id available for the silent-mode frame")
+					})?;
 				let frame = DingDongSilent {
-					version: if base.version.is_empty() { xml_ver() } else { base.version.clone() },
+					version: if base.version.is_empty() {
+						xml_ver()
+					} else {
+						base.version.clone()
+					},
 					id: Some(id),
 					time: want.time.clone(),
 					type_: base.type_.clone(),
 				};
-				self.ding_dong_write(MSG_ID_SET_DING_DONG_SILENT, BcXml::body_with_ding_dong_silent(&frame))
-					.await?;
+				self.ding_dong_write(
+					MSG_ID_SET_DING_DONG_SILENT,
+					BcXml::body_with_ding_dong_silent(&frame),
+				)
+				.await?;
 				wrote = true;
 			}
 		}
@@ -446,8 +485,11 @@ impl BcCamera {
 						})
 						.collect(),
 				};
-				self.ding_dong_write(MSG_ID_SET_DING_DONG_CFG, BcXml::body_with_ding_dong_cfg(&frame))
-					.await?;
+				self.ding_dong_write(
+					MSG_ID_SET_DING_DONG_CFG,
+					BcXml::body_with_ding_dong_cfg(&frame),
+				)
+				.await?;
 				wrote = true;
 			}
 		}
@@ -479,7 +521,9 @@ impl BcCamera {
 		if chime_id.is_empty() || !chime_id.bytes().all(|b| b.is_ascii_digit()) {
 			return Err(usage(
 				"ring",
-				format!("chime id {chime_id:?} is not a numeric id the 484 list could have printed"),
+				format!(
+					"chime id {chime_id:?} is not a numeric id the 484 list could have printed"
+				),
 			));
 		}
 		let frame = DingDongDeviceOpt {
@@ -687,7 +731,11 @@ mod tests {
 					.dingdong_device_opt
 					.as_ref()
 					.expect("getParam rides dingdongDeviceOpt");
-				assert_eq!(opt.opt.as_deref(), Some("getParam"), "reads must not ask setParam");
+				assert_eq!(
+					opt.opt.as_deref(),
+					Some("getParam"),
+					"reads must not ask setParam"
+				);
 				assert_eq!(
 					opt.id.as_deref(),
 					cfg.chime_id.as_deref(),
@@ -756,9 +804,9 @@ mod tests {
 		};
 		let m = if cfg.chime_id.is_some() {
 			let cfg2 = cfg.clone();
-			let m = m.expect_msg(MSG_ID_DING_DONG_OPT).reply_with(move |req| {
-				reply_part(req, MSG_ID_DING_DONG_OPT, &cfg2)
-			});
+			let m = m
+				.expect_msg(MSG_ID_DING_DONG_OPT)
+				.reply_with(move |req| reply_part(req, MSG_ID_DING_DONG_OPT, &cfg2));
 			let cfg3 = cfg.clone();
 			m.expect_msg(MSG_ID_GET_DING_DONG_SILENT)
 				.reply_with(move |req| reply_part(req, MSG_ID_GET_DING_DONG_SILENT, &cfg3))
@@ -850,7 +898,10 @@ mod tests {
 			.await
 			.expect("one refused part must not sink the read");
 		assert_eq!(got, *cfg, "refused parts are None, answered parts intact");
-		assert_eq!(got.chimes, None, "refused 484 is 'absent', not 'empty list'");
+		assert_eq!(
+			got.chimes, None,
+			"refused 484 is 'absent', not 'empty list'"
+		);
 	}
 
 	#[tokio::test]
@@ -1047,7 +1098,9 @@ mod tests {
 			"the chime volume — never once asked for until this shape decoded"
 		);
 		assert!(got.silent.is_some(), "the mute window was asked for too");
-		let events = got.events.expect("the wrapped 486 reply IS the events block");
+		let events = got
+			.events
+			.expect("the wrapped 486 reply IS the events block");
 		assert_eq!(events[0].firm_version.as_deref(), Some("00A2"));
 		assert_eq!(events[0].alarmin_cfg[0].type_.as_deref(), Some("visitor"));
 		assert_eq!(
@@ -1100,11 +1153,17 @@ mod tests {
 			"the entry the camera printed stays visible: it is the evidence in the re-read JSON"
 		);
 		assert_eq!(
-			got.chimes.as_ref().and_then(|l| l.first()).and_then(|d| d.identifier()),
+			got.chimes
+				.as_ref()
+				.and_then(|l| l.first())
+				.and_then(|d| d.identifier()),
 			None,
 			"a name without a numeric id is not an address"
 		);
-		assert_eq!(got.chime_id, None, "and therefore nothing to address in 485");
+		assert_eq!(
+			got.chime_id, None,
+			"and therefore nothing to address in 485"
+		);
 		assert!(
 			got.list_answered_without_entry,
 			"but the camera did answer 484: that distinction is the published reason"
@@ -1237,12 +1296,19 @@ mod tests {
 					.as_ref()
 					.expect("machineStateSet rides dingdongCtrl");
 				assert_eq!(sent.opt.as_deref(), Some("machineStateSet"));
-				assert_eq!(sent.bsave.as_deref(), Some("1"), "the documented frame persists");
+				assert_eq!(
+					sent.bsave.as_deref(),
+					Some("1"),
+					"the documented frame persists"
+				);
 				assert_eq!(sent.enable.as_deref(), Some("1"));
 				assert_eq!(sent.time.as_deref(), Some("45"));
 				let wire = String::from_utf8(xml.serialize(vec![]).unwrap()).unwrap();
 				assert!(wire.contains("<enable>1</enable>"), "{wire}");
-				assert!(!wire.contains("<bopen>"), "second spelling invented: {wire}");
+				assert!(
+					!wire.contains("<bopen>"),
+					"second spelling invented: {wire}"
+				);
 				reply_200_empty(req)
 			});
 		let mock = expect_read(mock, &after).build().await;
@@ -1326,7 +1392,10 @@ mod tests {
 				assert_eq!(wrap.device_cfg.len(), 1, "one block per request");
 				let dev = &wrap.device_cfg[0];
 				assert_eq!(dev.id.as_deref(), Some("1"));
-				assert!(dev.ring_id.is_none(), "ringId is not part of the write frame");
+				assert!(
+					dev.ring_id.is_none(),
+					"ringId is not part of the write frame"
+				);
 				assert_eq!(dev.alarmin_cfg.len(), 2, "the whole block, not a fragment");
 				// Spelling: `valid` stays `valid`; `switch` moves to the
 				// documented 487 name with its text untouched.
@@ -1384,7 +1453,9 @@ mod tests {
 			.build()
 			.await;
 		let cam = BcCamera::from_mock_connection(mock).await;
-		cam.ring_ding_dong("1", "2").await.expect("a 200 is success");
+		cam.ring_ding_dong("1", "2")
+			.await
+			.expect("a 200 is success");
 
 		let mock = MockConnection::new()
 			.expect_msg(MSG_ID_DING_DONG_OPT)
@@ -1396,7 +1467,10 @@ mod tests {
 			.ring_ding_dong("1", "0")
 			.await
 			.expect_err("a refused ring must surface, not be swallowed");
-		assert!(matches!(err, Error::CameraServiceUnavailable { code: 400, .. }));
+		assert!(matches!(
+			err,
+			Error::CameraServiceUnavailable { code: 400, .. }
+		));
 
 		// Non-numeric ids never reach the wire — no expectation scripted, so
 		// a frame sent anyway would break the mock differently.

@@ -290,7 +290,11 @@ mod tests {
 		};
 		let mut ip = base.clone();
 		ip.address = Some("192.0.2.10:9000".into());
-		assert_eq!(unusable_address_reason(&ip), None, "an IP literal is usable");
+		assert_eq!(
+			unusable_address_reason(&ip),
+			None,
+			"an IP literal is usable"
+		);
 
 		// A name is not ours to report: `build_bc_opts_resolved` warns once when it
 		// cannot resolve one and a uid can carry the attempt, and asserts its own
@@ -298,7 +302,11 @@ mod tests {
 		// deliberate silence false, which is what two existing tests are for.
 		let mut named = base.clone();
 		named.address = Some("doorbell.lan:9000".into());
-		assert_eq!(unusable_address_reason(&named), None, "the name belongs to the resolved builder");
+		assert_eq!(
+			unusable_address_reason(&named),
+			None,
+			"the name belongs to the resolved builder"
+		);
 
 		let mut broken = base.clone();
 		broken.address = Some("192.0.2.10:9000:extra".into());
@@ -621,7 +629,10 @@ mod tests {
 		cfg.discovery = config::DiscoveryMethod::Relay;
 		let proven: Vec<std::net::IpAddr> = vec!["192.168.1.9".parse().unwrap()];
 		let opts = build_retry_bc_opts(&cfg, &proven).expect("one proven address is enough");
-		assert!(opts.uid.is_none(), "nothing to look up, so nothing to broadcast");
+		assert!(
+			opts.uid.is_none(),
+			"nothing to look up, so nothing to broadcast"
+		);
 		assert!(
 			matches!(opts.protocol, ConnectionProtocol::Tcp),
 			"TCP only: {:?}",

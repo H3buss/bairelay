@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use tokio::sync::Notify;
 use tokio::sync::watch;
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use crate::server::rtcp::InboundRtcpTrace;
@@ -505,7 +505,10 @@ impl KeyframeGate {
 		};
 		let now = tokio::time::Instant::now();
 		let count = {
-			let mut last = self.last_accept.lock().expect("keyframe gate lock poisoned");
+			let mut last = self
+				.last_accept
+				.lock()
+				.expect("keyframe gate lock poisoned");
 			if let Some(prev) = *last {
 				if now.saturating_duration_since(prev) < KEYFRAME_REPLAY_MIN_INTERVAL {
 					return false;
@@ -645,20 +648,25 @@ mod tests {
 			p.extend_from_slice(&[0u8; 28]);
 			p
 		};
-		tracing::subscriber::with_default(EventCapture { lines: Arc::clone(&lines) }, || {
-			assert!(
-				!gate.handle_inbound_rtcp(&sr, "sess-rtcp", "tcp-interleaved"),
-				"an SR is not a request"
-			);
-			assert!(
-				!gate.handle_inbound_rtcp(&rr, "sess-rtcp", "tcp-interleaved"),
-				"an RR is not a request either"
-			);
-			assert!(
-				gate.handle_inbound_rtcp(&pli_bytes(1, 2), "sess-rtcp", "tcp-interleaved"),
-				"a PLI still is: the trace changed nothing about recognition"
-			);
-		});
+		tracing::subscriber::with_default(
+			EventCapture {
+				lines: Arc::clone(&lines),
+			},
+			|| {
+				assert!(
+					!gate.handle_inbound_rtcp(&sr, "sess-rtcp", "tcp-interleaved"),
+					"an SR is not a request"
+				);
+				assert!(
+					!gate.handle_inbound_rtcp(&rr, "sess-rtcp", "tcp-interleaved"),
+					"an RR is not a request either"
+				);
+				assert!(
+					gate.handle_inbound_rtcp(&pli_bytes(1, 2), "sess-rtcp", "tcp-interleaved"),
+					"a PLI still is: the trace changed nothing about recognition"
+				);
+			},
+		);
 		let traced = keyframe_rtcp_lines(&lines);
 		assert_eq!(
 			traced.len(),
@@ -666,7 +674,10 @@ mod tests {
 			"one line per session, whatever arrives after it: {traced:?}"
 		);
 		let line = &traced[0];
-		assert!(line.starts_with("keyframe-rtcp session=sess-rtcp"), "{line}");
+		assert!(
+			line.starts_with("keyframe-rtcp session=sess-rtcp"),
+			"{line}"
+		);
 		assert!(line.contains("stage=first"), "{line}");
 		assert!(line.contains("transport=tcp-interleaved"), "{line}");
 		assert!(line.contains("pt=200(SR)"), "{line}");
@@ -683,12 +694,17 @@ mod tests {
 		// silence as nothing, which is the ambiguity this line removes.
 		let lines = Arc::new(Mutex::new(Vec::<String>::new()));
 		let gate = KeyframeGate::new();
-		tracing::subscriber::with_default(EventCapture { lines: Arc::clone(&lines) }, || {
-			assert!(
-				!gate.handle_inbound_rtcp(&[0x00, 0xf9], "sess-junk", "udp"),
-				"junk opens nothing"
-			);
-		});
+		tracing::subscriber::with_default(
+			EventCapture {
+				lines: Arc::clone(&lines),
+			},
+			|| {
+				assert!(
+					!gate.handle_inbound_rtcp(&[0x00, 0xf9], "sess-junk", "udp"),
+					"junk opens nothing"
+				);
+			},
+		);
 		let traced = keyframe_rtcp_lines(&lines);
 		assert_eq!(traced.len(), 1, "{traced:?}");
 		assert!(traced[0].contains("pt=other<249>"), "{}", traced[0]);
@@ -702,9 +718,14 @@ mod tests {
 		// the line is itself the measurement, so nothing may dilute it.
 		let lines = Arc::new(Mutex::new(Vec::<String>::new()));
 		let gate = KeyframeGate::new();
-		tracing::subscriber::with_default(EventCapture { lines: Arc::clone(&lines) }, || {
-			assert_eq!(gate.rtcp_arrived(), 0, "an idle gate has counted nothing");
-		});
+		tracing::subscriber::with_default(
+			EventCapture {
+				lines: Arc::clone(&lines),
+			},
+			|| {
+				assert_eq!(gate.rtcp_arrived(), 0, "an idle gate has counted nothing");
+			},
+		);
 		assert!(
 			lines.lock().expect("capture lock poisoned").is_empty(),
 			"an idle gate writes nothing to the journal"
@@ -744,15 +765,30 @@ mod tests {
 		let mut rr = vec![0x81, 201, 0x00, 0x07];
 		rr.extend_from_slice(&[0u8; 28]);
 		let gate = KeyframeGate::new();
-		assert!(!gate.handle_inbound_rtcp(&sr, "s", "udp"), "SR is not a request");
-		assert!(!gate.handle_inbound_rtcp(&rr, "s", "udp"), "RR is not a request");
-		assert!(!gate.handle_inbound_rtcp(&[0x00, 0x01], "s", "udp"), "junk is not a request");
+		assert!(
+			!gate.handle_inbound_rtcp(&sr, "s", "udp"),
+			"SR is not a request"
+		);
+		assert!(
+			!gate.handle_inbound_rtcp(&rr, "s", "udp"),
+			"RR is not a request"
+		);
+		assert!(
+			!gate.handle_inbound_rtcp(&[0x00, 0x01], "s", "udp"),
+			"junk is not a request"
+		);
 		assert_eq!(gate.accepted(), 0, "no report may open the gate");
-		assert!(gate.handle_inbound_rtcp(&pli_bytes(1, 2), "s", "udp"), "PLI is a request");
+		assert!(
+			gate.handle_inbound_rtcp(&pli_bytes(1, 2), "s", "udp"),
+			"PLI is a request"
+		);
 		// FIR gets its own gate: the window above is now armed, and a FIR
 		// suppressed by it would prove nothing about recognition.
 		let fir_gate = KeyframeGate::new();
-		assert!(fir_gate.handle_inbound_rtcp(&fir_bytes(1, 2), "s", "udp"), "FIR is a request");
+		assert!(
+			fir_gate.handle_inbound_rtcp(&fir_bytes(1, 2), "s", "udp"),
+			"FIR is a request"
+		);
 	}
 
 	#[test]
@@ -760,17 +796,23 @@ mod tests {
 		// The gate is per session and shared by `Arc` clone: SETUP hands one
 		// clone to the inbound-RTCP path, the send loop subscribes to the
 		// same channel, so both must see one count.
-		let entry =
-			SessionEntry::new(CancellationToken::new(), stub_subscription(), vec![track()]);
+		let entry = SessionEntry::new(CancellationToken::new(), stub_subscription(), vec![track()]);
 		let mut rx = entry.keyframe_gate.subscribe();
 		assert_eq!(*rx.borrow_and_update(), 0, "a fresh session owes no replay");
 		assert!(!rx.has_changed().expect("channel open"));
 		entry
 			.keyframe_gate
 			.handle_inbound_rtcp(&pli_bytes(1, 2), "s", "tcp-interleaved");
-		assert!(rx.has_changed().expect("channel open"), "a PLI must wake the video loop");
+		assert!(
+			rx.has_changed().expect("channel open"),
+			"a PLI must wake the video loop"
+		);
 		assert_eq!(*rx.borrow_and_update(), 1);
-		assert_eq!(Arc::clone(&entry.keyframe_gate).accepted(), 1, "one Arc, one count");
+		assert_eq!(
+			Arc::clone(&entry.keyframe_gate).accepted(),
+			1,
+			"one Arc, one count"
+		);
 	}
 
 	#[test]
@@ -784,12 +826,19 @@ mod tests {
 			"sess-wire".to_string(),
 			SessionEntry::new(cancel.clone(), stub_subscription(), vec![track()]),
 		);
-		let gate = registry.keyframe_gate("sess-wire").expect("gate for live session");
-		let token = registry.cancel_token("sess-wire").expect("token for live session");
+		let gate = registry
+			.keyframe_gate("sess-wire")
+			.expect("gate for live session");
+		let token = registry
+			.cancel_token("sess-wire")
+			.expect("token for live session");
 		assert!(gate.handle_inbound_rtcp(&pli_bytes(1, 2), "sess-wire", "udp"));
 		assert!(!token.is_cancelled());
 		cancel.cancel();
-		assert!(token.is_cancelled(), "the reader task must exit with the session");
+		assert!(
+			token.is_cancelled(),
+			"the reader task must exit with the session"
+		);
 		assert!(registry.keyframe_gate("nope").is_none());
 		assert!(registry.cancel_token("nope").is_none());
 	}

@@ -217,7 +217,12 @@ impl CameraRegistry {
 	/// being a camera. The clock is an argument, so tests drive windows without
 	/// sleeping.
 	pub fn note_beat(&self, uid: &str, now: Instant) -> Option<BeatReport> {
-		if !self.cameras.lock().expect("CameraRegistry mutex poisoned").contains_key(uid) {
+		if !self
+			.cameras
+			.lock()
+			.expect("CameraRegistry mutex poisoned")
+			.contains_key(uid)
+		{
 			return None;
 		}
 		let mut map = self.beats.lock().expect("CameraRegistry beat map poisoned");
@@ -360,7 +365,12 @@ mod tests {
 	/// A registry with one camera that beat at `t0`.
 	fn rig(t0: Instant) -> CameraRegistry {
 		let reg = CameraRegistry::new();
-		reg.upsert("9527000SYNTHTEST", "192.0.2.7:50124".parse().unwrap(), 7, t0);
+		reg.upsert(
+			"9527000SYNTHTEST",
+			"192.0.2.7:50124".parse().unwrap(),
+			7,
+			t0,
+		);
 		reg
 	}
 
@@ -371,12 +381,21 @@ mod tests {
 		let mut beat = t0;
 		for _ in 0..50 {
 			beat += Duration::from_secs(11);
-			assert!(reg.note_beat("9527000SYNTHTEST", beat).is_none(), "ten minutes have not passed");
+			assert!(
+				reg.note_beat("9527000SYNTHTEST", beat).is_none(),
+				"ten minutes have not passed"
+			);
 		}
 		// The window opened on the first beat above, at t0 + 11 s, so it closes a full
 		// window after that beat and not after t0.
-		let closed = reg.note_beat("9527000SYNTHTEST", t0 + BEAT_REPORT_WINDOW + Duration::from_secs(11));
-		assert!(closed.is_some(), "the window closes once it is at least ten minutes wide");
+		let closed = reg.note_beat(
+			"9527000SYNTHTEST",
+			t0 + BEAT_REPORT_WINDOW + Duration::from_secs(11),
+		);
+		assert!(
+			closed.is_some(),
+			"the window closes once it is at least ten minutes wide"
+		);
 	}
 
 	/// The reason the spread exists: a period the operator calls unstable is
@@ -389,14 +408,20 @@ mod tests {
 		// below really does open on the second call.
 		reg.note_beat("U", t0);
 		reg.upsert("U", "192.0.2.8:50124".parse().unwrap(), 1, t0);
-		assert!(reg.note_beat("U", t0).is_none(), "the window opens on this beat");
+		assert!(
+			reg.note_beat("U", t0).is_none(),
+			"the window opens on this beat"
+		);
 		assert!(reg.note_beat("U", t0 + Duration::from_secs(10)).is_none());
 		let report = reg
 			.note_beat("U", t0 + BEAT_REPORT_WINDOW + Duration::from_secs(1))
 			.expect("the window closes");
 		assert_eq!(report.beats, 3, "the beats counted in the window");
 		assert_eq!(report.min_ms, 10_000, "the tight gap is reported");
-		assert_eq!(report.max_ms, 591_000, "the wake-sized gap is reported, not averaged away");
+		assert_eq!(
+			report.max_ms, 591_000,
+			"the wake-sized gap is reported, not averaged away"
+		);
 		assert_eq!(
 			report.mean_ms, 300_500,
 			"the mean of the two gaps the window holds (10 s and 591 s), not its span over beat count"
@@ -418,7 +443,8 @@ mod tests {
 		let evicted = reg.purge_stale(t0 + Duration::from_secs(90_000), Duration::from_secs(80));
 		assert_eq!(evicted, vec!["9527000SYNTHTEST".to_string()]);
 		assert!(
-			reg.note_beat("9527000SYNTHTEST", t0 + Duration::from_secs(90_001)).is_none(),
+			reg.note_beat("9527000SYNTHTEST", t0 + Duration::from_secs(90_001))
+				.is_none(),
 			"an evicted camera stops being counted the moment it stops being a camera"
 		);
 	}
@@ -429,14 +455,23 @@ mod tests {
 		let reg = rig(t0);
 		let open = t0 + Duration::from_secs(5);
 		reg.note_beat("9527000SYNTHTEST", open);
-		let first = reg.note_beat("9527000SYNTHTEST", open + BEAT_REPORT_WINDOW).expect("closes");
+		let first = reg
+			.note_beat("9527000SYNTHTEST", open + BEAT_REPORT_WINDOW)
+			.expect("closes");
 		let second = reg
 			.note_beat("9527000SYNTHTEST", open + 2 * BEAT_REPORT_WINDOW)
 			.expect("closes again");
 		assert_eq!(first.beats, 2, "{:?}", first);
-		assert_eq!(second.beats, 2, "the counter restarts, it does not accumulate: {:?}", second);
+		assert_eq!(
+			second.beats, 2,
+			"the counter restarts, it does not accumulate: {:?}",
+			second
+		);
 		assert_eq!(second.window_secs, 600);
-		assert_eq!(second.min_ms, 600_000, "a single gap in a window is both extremes");
+		assert_eq!(
+			second.min_ms, 600_000,
+			"a single gap in a window is both extremes"
+		);
 		assert_eq!(second.max_ms, 600_000);
 	}
 
@@ -451,8 +486,16 @@ mod tests {
 		// gap, and the report line would carry both numbers side by side.
 		let t0 = Instant::now();
 		let reg = CameraRegistry::new();
-		reg.upsert("9527000SYNTHWINDOW", "192.0.2.9:50124".parse().unwrap(), 3, t0);
-		assert!(reg.note_beat("9527000SYNTHWINDOW", t0).is_none(), "the window opens here");
+		reg.upsert(
+			"9527000SYNTHWINDOW",
+			"192.0.2.9:50124".parse().unwrap(),
+			3,
+			t0,
+		);
+		assert!(
+			reg.note_beat("9527000SYNTHWINDOW", t0).is_none(),
+			"the window opens here"
+		);
 		let report = reg
 			.note_beat(
 				"9527000SYNTHWINDOW",

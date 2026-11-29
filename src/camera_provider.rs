@@ -295,7 +295,10 @@ mod tests {
 		let cancel = CancellationToken::new();
 		cancel.cancel();
 		let mut map = HashMap::new();
-		map.insert("cam".to_string(), Arc::new(CameraHandle::new(cfg, cancel, None)));
+		map.insert(
+			"cam".to_string(),
+			Arc::new(CameraHandle::new(cfg, cancel, None)),
+		);
 		CameraProvider::new(Arc::new(map))
 	}
 
@@ -304,7 +307,9 @@ mod tests {
 	async fn outcome(provider: &CameraProvider, kind: StreamKind) -> String {
 		match provider.subscribe("cam", kind, None).await {
 			Ok(_) => "subscribed".to_string(),
-			Err(StreamError::Unavailable(msg)) if msg.contains("shutting down") => "pass".to_string(),
+			Err(StreamError::Unavailable(msg)) if msg.contains("shutting down") => {
+				"pass".to_string()
+			}
 			Err(StreamError::Unavailable(msg)) => msg,
 			Err(e) => format!("other: {e:?}"),
 		}
@@ -314,7 +319,11 @@ mod tests {
 	async fn stream_all_serves_every_stream() {
 		let provider = provider_serving(StreamConfig::All);
 		for kind in [StreamKind::Main, StreamKind::Sub, StreamKind::Extern] {
-			assert_eq!(outcome(&provider, kind).await, "pass", "{kind} is configured");
+			assert_eq!(
+				outcome(&provider, kind).await,
+				"pass",
+				"{kind} is configured"
+			);
 		}
 	}
 
@@ -324,7 +333,10 @@ mod tests {
 		for kind in [StreamKind::Main, StreamKind::Sub, StreamKind::Extern] {
 			let why = outcome(&provider, kind).await;
 			assert!(why.contains("stream = \"none\""), "{kind}: {why}");
-			assert!(why.contains("stream = \"all\""), "{why} should name the line to change");
+			assert!(
+				why.contains("stream = \"all\""),
+				"{why} should name the line to change"
+			);
 		}
 	}
 
@@ -344,9 +356,18 @@ mod tests {
 		let provider = provider_serving(StreamConfig::Sub);
 		assert_eq!(outcome(&provider, StreamKind::Sub).await, "pass");
 		let why = outcome(&provider, StreamKind::Main).await;
-		assert!(why.contains("stream = \"sub\""), "the refusal quotes the option: {why}");
-		assert!(why.contains("refusing main"), "and names what it refused: {why}");
-		assert!(why.contains("stream = \"all\""), "and the way to allow it: {why}");
+		assert!(
+			why.contains("stream = \"sub\""),
+			"the refusal quotes the option: {why}"
+		);
+		assert!(
+			why.contains("refusing main"),
+			"and names what it refused: {why}"
+		);
+		assert!(
+			why.contains("stream = \"all\""),
+			"and the way to allow it: {why}"
+		);
 	}
 
 	#[tokio::test]
@@ -367,7 +388,10 @@ mod tests {
 	async fn extern_on_a_sub_camera_ends_up_on_the_substream() {
 		let provider = provider_serving(StreamConfig::Sub);
 		let refused = outcome(&provider, StreamKind::Extern).await;
-		assert!(refused.contains("refusing extern"), "extern is refused: {refused}");
+		assert!(
+			refused.contains("refusing extern"),
+			"extern is refused: {refused}"
+		);
 		assert_eq!(
 			outcome(&provider, StreamKind::Sub).await,
 			"pass",
@@ -384,7 +408,10 @@ mod tests {
 		let first = outcome(&provider, StreamKind::Extern).await;
 		let second = outcome(&provider, StreamKind::Sub).await;
 		for why in [&first, &second] {
-			assert!(why.contains("stream = \"main\""), "both halves name the option: {why}");
+			assert!(
+				why.contains("stream = \"main\""),
+				"both halves name the option: {why}"
+			);
 		}
 		assert!(first.contains("refusing extern") && second.contains("refusing sub"));
 	}

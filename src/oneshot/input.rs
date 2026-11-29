@@ -15,7 +15,7 @@
 //!
 //! [`Media::MatchMedia`]: https://github.com/AlexxIT/go2rtc/blob/master/pkg/core/media.go
 
-use anyhow::{Result, anyhow};
+use anyhow::{anyhow, Result};
 
 /// A raw input format the bridge knows how to read from stdin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,7 +40,9 @@ impl Input {
 			None => (lower.as_str(), None),
 		};
 		let input = match name {
-			"pcm_s16le" | "s16le" | "pcml" | "s16" | "pcm" => Self::S16Le { hz: hz.unwrap_or(16_000) },
+			"pcm_s16le" | "s16le" | "pcml" | "s16" | "pcm" => Self::S16Le {
+				hz: hz.unwrap_or(16_000),
+			},
 			"pcm_mulaw" | "mulaw" | "pcmu" | "g711u" | "ulaw" => {
 				if matches!(hz, Some(h) if h != 8_000) {
 					return Err(anyhow!(
@@ -181,7 +183,8 @@ impl Converter {
 			let delta = i32::from(sample) - i32::from(start);
 			for k in 1..=self.ratio {
 				let value = i32::from(start) + (delta * k) / self.ratio;
-				let value = i16::try_from(value).unwrap_or(if value < 0 { i16::MIN } else { i16::MAX });
+				let value =
+					i16::try_from(value).unwrap_or(if value < 0 { i16::MIN } else { i16::MAX });
 				out.extend_from_slice(&value.to_le_bytes());
 			}
 			self.previous = sample;
@@ -296,8 +299,8 @@ mod tests {
 		// inside i16 — a table that clamps is a table with the wrong origin.
 		assert_eq!(alaw(0xD5), 8); // +0: segment 0, mantissa 0
 		assert_eq!(alaw(0x55), -8); // -0
-		// 0x2A ^ 0x55 = 0x7F, sign bit clear → negative full scale; 0xAA
-		// ^ 0x55 = 0xFF, sign bit set → positive full scale.
+							  // 0x2A ^ 0x55 = 0x7F, sign bit clear → negative full scale; 0xAA
+							  // ^ 0x55 = 0xFF, sign bit set → positive full scale.
 		assert_eq!(alaw(0x2A), -32_256);
 		assert_eq!(alaw(0xAA), 32_256);
 		assert_eq!(alaw(0x2A), -alaw(0xAA));
@@ -365,7 +368,10 @@ mod tests {
 	#[test]
 	fn spellings_go2rtc_writes_are_accepted() {
 		for text in ["s16le", "s16le/16000", "pcm_s16le/16000", "pcml/16000"] {
-			assert!(matches!(Input::parse(text), Ok(Input::S16Le { .. })), "{text}");
+			assert!(
+				matches!(Input::parse(text), Ok(Input::S16Le { .. })),
+				"{text}"
+			);
 		}
 		assert_eq!(Input::parse("pcmu/8000").unwrap(), Input::Pcmu8k);
 		assert_eq!(Input::parse("G711U").unwrap(), Input::Pcmu8k);

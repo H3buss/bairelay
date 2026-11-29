@@ -69,9 +69,7 @@ pub enum Error {
 	///
 	/// The `detail` is **already bounded** (see `cut` on the settings side); it is
 	/// never published as it arrives, `publishable_reason` handles that higher up.
-	#[error(
-		"Camera refused msg {id} with code {code}: {detail}"
-	)]
+	#[error("Camera refused msg {id} with code {code}: {detail}")]
 	CameraRefused {
 		/// The message ID
 		id: u32,

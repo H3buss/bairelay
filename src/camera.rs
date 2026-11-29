@@ -164,7 +164,7 @@ fn deferred_inert_warning(config: &CameraConfig) -> Option<&'static str> {
 	if config.retry_after_secs > 0 && !config.idle_disconnect {
 		return Some(
 			"retry_after_secs has no effect while idle_disconnect = false: the connect loop keeps \
-				  its own backoff and retries on its own, so nothing here is waiting for that timer"
+				  its own backoff and retries on its own, so nothing here is waiting for that timer",
 		);
 	}
 	None
@@ -1202,13 +1202,15 @@ impl CameraHandle {
 		proven: Option<&[std::net::IpAddr]>,
 	) -> anyhow::Result<(Arc<BcCamera>, Option<String>)> {
 		let opts = match proven {
-			Some(addrs) => crate::bc_opts::build_retry_bc_opts(&self.config, addrs).ok_or_else(|| {
-				anyhow::anyhow!(
+			Some(addrs) => {
+				crate::bc_opts::build_retry_bc_opts(&self.config, addrs).ok_or_else(|| {
+					anyhow::anyhow!(
 					"{}: the deferred attempt found no address this bridge can prove, and will not \
 						  go looking for the camera",
 					self.config.name
 				)
-			})?,
+				})?
+			}
 			None => crate::bc_opts::build_bc_opts_resolved(&self.config).await?,
 		};
 		let max_enc = crate::bc_opts::max_encryption(&self.config);
@@ -4252,7 +4254,10 @@ mod prune_grace_tests {
 		// the next one after exactly 5 s.
 		let mut off: Option<tokio::time::Interval> = None;
 		let quiet = tokio::time::timeout(Duration::from_secs(3600), probe_tick(&mut off)).await;
-		assert!(quiet.is_err(), "with the probe off, the tick must never arrive");
+		assert!(
+			quiet.is_err(),
+			"with the probe off, the tick must never arrive"
+		);
 
 		let mut on = Some(tokio::time::interval(Duration::from_secs(5)));
 		probe_tick(&mut on).await;
@@ -4290,7 +4295,11 @@ mod prune_grace_tests {
 		assert!(deferred.deadline(&cam).is_some());
 		deferred.spend();
 		assert_eq!(deferred.deadline(&cam), None, "one attempt, not a ladder");
-		assert_eq!(deferred.deadline(&cam), None, "and spending it twice changes nothing");
+		assert_eq!(
+			deferred.deadline(&cam),
+			None,
+			"and spending it twice changes nothing"
+		);
 		deferred.rearm();
 		assert_eq!(deferred.deadline(&cam), Some(Duration::from_secs(30)));
 	}
@@ -4300,8 +4309,7 @@ mod prune_grace_tests {
 		// The parked loop waits on cancel, wake lock, and this timer. A timer
 		// that fires when it should not is a periodic radio call, so the "off"
 		// case has to be proven, not assumed.
-		let quiet =
-			tokio::time::timeout(Duration::from_secs(3600), retry_timer(None)).await;
+		let quiet = tokio::time::timeout(Duration::from_secs(3600), retry_timer(None)).await;
 		assert!(quiet.is_err(), "no deadline means no wake-up");
 
 		let fired = tokio::time::timeout(
@@ -4318,7 +4326,9 @@ mod prune_grace_tests {
 		cam.idle_disconnect = true;
 		let mut deferred = DeferredRetry::new();
 
-		let reason = deferred.refusal_reason(&cam).expect("off means nothing retries");
+		let reason = deferred
+			.refusal_reason(&cam)
+			.expect("off means nothing retries");
 		assert!(reason.contains("retry_after_secs"), "{reason}");
 
 		cam.retry_after_secs = 30;
@@ -4328,7 +4338,9 @@ mod prune_grace_tests {
 			"a deferred attempt is still coming, so there is nothing to explain"
 		);
 		deferred.spend();
-		let reason = deferred.refusal_reason(&cam).expect("spent means nothing retries");
+		let reason = deferred
+			.refusal_reason(&cam)
+			.expect("spent means nothing retries");
 		assert!(reason.contains("single"), "{reason}");
 
 		// The other regime is not a refusal, it is a key that does nothing, and
@@ -4339,6 +4351,9 @@ mod prune_grace_tests {
 		assert!(warning.contains("retry_after_secs"), "{warning}");
 		assert!(warning.contains("idle_disconnect"), "{warning}");
 		cam.retry_after_secs = 0;
-		assert!(deferred_inert_warning(&cam).is_none(), "nothing configured, nothing to warn about");
+		assert!(
+			deferred_inert_warning(&cam).is_none(),
+			"nothing configured, nothing to warn about"
+		);
 	}
 }

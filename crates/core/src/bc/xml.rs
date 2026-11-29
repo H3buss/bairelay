@@ -258,7 +258,11 @@ pub struct BcXml {
 	/// [`BcCamera::get_ding_dong_cfg`](crate::bc_protocol::BcCamera::get_ding_dong_cfg).
 	/// One carrier spelling only: unlike `<audioCfg>`, no second casing has
 	/// ever been observed or documented for this element.
-	#[serde(default, rename = "dingdongCtrl", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "dingdongCtrl",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub dingdong_ctrl: Option<DingDongCtrl>,
 	/// The paired-chime list a msg 484 reply carries: one entry per chime.
 	/// Blocks whose id is missing or non-numeric are ignored by the reader
@@ -286,7 +290,11 @@ pub struct BcXml {
 	/// french until the rename, and the renaming table in
 	/// [`docs/settings.md`](../../../../docs/settings.md) lists what is published
 	/// today. [`DingDongList`] holds both nestings a firmware can use.
-	#[serde(default, rename = "dingdongList", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "dingdongList",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub dingdong_list: Option<DingDongList>,
 	/// The chime device-options carrier, msg 485 — request and `getParam`
 	/// reply share this element; which frame it is, is decided by `<opt>`.
@@ -302,7 +310,11 @@ pub struct BcXml {
 	#[serde(default, rename = "deviceCfg", skip_serializing_if = "Vec::is_empty")]
 	pub device_cfg: Vec<DingDongDeviceCfg>,
 	/// The msg 487 write wrapper: `<dingdongCfg><deviceCfg>…`.
-	#[serde(default, rename = "dingdongCfg", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "dingdongCfg",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub dingdong_cfg: Option<DingDongCfgReq>,
 	/// The chime silent-mode block, msgs 609 (read) / 610 (write). Writing
 	/// it re-arms the mute countdown, so a caller that means "change
@@ -318,21 +330,37 @@ pub struct BcXml {
 	#[serde(default, rename = "Ntp", skip_serializing_if = "Option::is_none")]
 	pub ntp: Option<Ntp>,
 	/// The automatic-reboot schedule, msgs 101 (read) / 100 (write).
-	#[serde(default, rename = "AutoReboot", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "AutoReboot",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub auto_reboot: Option<AutoReboot>,
 	/// The microphone AI-denoiser block, msgs 439 (read) / 440 (write).
 	#[serde(default, rename = "aiDenoise", skip_serializing_if = "Option::is_none")]
 	pub ai_denoise: Option<AiDenoise>,
 	/// The sleep state, msg 574 (read-only).
-	#[serde(default, rename = "sleepState", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "sleepState",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub sleep_state: Option<SleepState>,
 	/// The Wi-Fi signal report, msg 115 (read-only).
-	#[serde(default, rename = "WifiSignal", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "WifiSignal",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub wifi_signal: Option<WifiSignal>,
 	/// The image sliders, msg 26 (read) / 25 (write). Arrives in the same
 	/// reply as [`input_advance_cfg`](Self::input_advance_cfg); the 25 setter
 	/// wants both back.
-	#[serde(default, rename = "VideoInput", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "VideoInput",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub video_input: Option<VideoInput>,
 	/// The advanced image block, companion of
 	/// [`video_input`](Self::video_input).
@@ -344,7 +372,11 @@ pub struct BcXml {
 	pub input_advance_cfg: Option<InputAdvanceCfg>,
 	/// The OSD timestamp block, msgs 44 (read) / 45 (write). Arrives in the
 	/// same reply as [`osd_channel_name`](Self::osd_channel_name).
-	#[serde(default, rename = "OsdDatetime", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "OsdDatetime",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub osd_datetime: Option<OsdDatetime>,
 	/// The OSD channel-name block (and its watermark flag).
 	#[serde(
@@ -368,12 +400,20 @@ pub struct BcXml {
 	/// `<HddInfoList>` — the camera's own view of its storage volumes, msg
 	/// 102. Read-only: nothing in this bridge formats or mounts, so no setter
 	/// is modelled (none exists in the reference sources we trust either).
-	#[serde(default, rename = "HddInfoList", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "HddInfoList",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub hdd_info_list: Option<HddInfoList>,
 	/// `<DayRecords>` — msg 142, the recording calendar: this struct carries
 	/// the request (month + channels with uids) and the reply (day lists) in
 	/// one shape, because the wire does too.
-	#[serde(default, rename = "DayRecords", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "DayRecords",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub day_records: Option<DayRecords>,
 	/// `<findAlarmVideo>` — the msg 272/273/274 search envelope, request and
 	/// open-reply in one shape (the captures answer 272 with the same tag).
@@ -470,7 +510,10 @@ impl BcXml {
 			return &[];
 		};
 		if list.device_info.is_empty() {
-			list.paired_list.as_ref().map(|p| p.device_info.as_slice()).unwrap_or(&[])
+			list.paired_list
+				.as_ref()
+				.map(|p| p.device_info.as_slice())
+				.unwrap_or(&[])
 		} else {
 			&list.device_info
 		}
@@ -484,7 +527,10 @@ impl BcXml {
 		if !self.device_cfg.is_empty() {
 			return &self.device_cfg;
 		}
-		self.dingdong_cfg.as_ref().map(|c| c.device_cfg.as_slice()).unwrap_or(&[])
+		self.dingdong_cfg
+			.as_ref()
+			.map(|c| c.device_cfg.as_slice())
+			.unwrap_or(&[])
 	}
 	/// The msg 483 read frame: `<dingdongCtrl><opt>machineStateGet</opt>`.
 	/// No id tag — the wired chime is per channel, and the channelId lives in
@@ -934,7 +980,11 @@ pub struct VersionInfo {
 	/// Hub 318 replies only: what the captured reply labels help-related
 	/// capability flags, e.g. `"blackPointsLevel=0"`. Semantics unknown; the
 	/// text is relayed as the camera wrote it.
-	#[serde(default, rename = "helpVersion", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "helpVersion",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub help_version: Option<String>,
 }
 
@@ -981,18 +1031,34 @@ pub struct HddInfo {
 	#[serde(default, rename = "mount", skip_serializing_if = "Option::is_none")]
 	pub mount: Option<u8>,
 	/// Free space, whole gigabytes. Pair with [`Self::remain_size_m`].
-	#[serde(default, rename = "remainSize", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "remainSize",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub remain_size: Option<u32>,
 	/// Megabyte remainder of [`Self::remain_size`].
-	#[serde(default, rename = "remainSizeM", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "remainSizeM",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub remain_size_m: Option<u32>,
 	/// Exact total size in bytes — newer firmware only, authoritative when
 	/// present.
-	#[serde(default, rename = "capacityV2", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "capacityV2",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub capacity_v2: Option<u64>,
 	/// Exact free space in bytes — newer firmware only, authoritative when
 	/// present.
-	#[serde(default, rename = "remainSizeV2", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "remainSizeV2",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub remain_size_v2: Option<u64>,
 	/// Storage kind — newer firmware only; values beyond the captured `1`
 	/// are undocumented, so it is relayed as the camera's own number.
@@ -1092,7 +1158,11 @@ pub struct DayRecord {
 	/// The days with footage — reply-only, and absent from the request.
 	/// `Some(vec![])` (the captured `<dayTypeList/>`) means an empty month;
 	/// `None` means no list at all (which is what a request carries).
-	#[serde(default, rename = "dayTypeList", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "dayTypeList",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub day_types: Option<DayTypeList>,
 }
 
@@ -3407,13 +3477,25 @@ pub struct DingDongList {
 	pub version: String,
 	/// How many chimes the camera will pair (5 measured). Read-only ceiling,
 	/// never sent.
-	#[serde(default, rename = "maxPairNumber", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "maxPairNumber",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub max_pair_number: Option<String>,
 	/// The measured wrapper the entries sit in.
-	#[serde(default, rename = "pairedList", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "pairedList",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub paired_list: Option<DingDongPairedList>,
 	/// Entries printed directly under the container instead.
-	#[serde(default, rename = "dingdongDeviceInfo", skip_serializing_if = "Vec::is_empty")]
+	#[serde(
+		default,
+		rename = "dingdongDeviceInfo",
+		skip_serializing_if = "Vec::is_empty"
+	)]
 	pub device_info: Vec<DingDongDevice>,
 }
 
@@ -3443,7 +3525,11 @@ pub struct DingDongDevice {
 	#[serde(default, rename = "id", skip_serializing_if = "Option::is_none")]
 	pub id: Option<String>,
 	/// `deviceName` spelling of the chime name (free text).
-	#[serde(default, rename = "deviceName", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "deviceName",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub device_name: Option<String>,
 	/// `name` spelling of the chime name.
 	#[serde(default, rename = "name", skip_serializing_if = "Option::is_none")]
@@ -3697,11 +3783,7 @@ pub struct Ntp {
 	#[serde(default, rename = "@version")]
 	pub version: String,
 	/// Channel the block belongs to, as printed.
-	#[serde(
-		default,
-		rename = "channelId",
-		skip_serializing_if = "Option::is_none"
-	)]
+	#[serde(default, rename = "channelId", skip_serializing_if = "Option::is_none")]
 	pub channel_id: Option<String>,
 	/// `1` = synchronise from the server, `0` = off.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3775,11 +3857,7 @@ pub struct AiDenoise {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub level: Option<String>,
 	/// Channel, where the firmware prints one.
-	#[serde(
-		default,
-		rename = "channelId",
-		skip_serializing_if = "Option::is_none"
-	)]
+	#[serde(default, rename = "channelId", skip_serializing_if = "Option::is_none")]
 	pub channel_id: Option<String>,
 }
 
@@ -3822,11 +3900,7 @@ pub struct WifiSignal {
 	#[serde(default, rename = "@version")]
 	pub version: String,
 	/// Channel, where printed.
-	#[serde(
-		default,
-		rename = "channelId",
-		skip_serializing_if = "Option::is_none"
-	)]
+	#[serde(default, rename = "channelId", skip_serializing_if = "Option::is_none")]
 	pub channel_id: Option<String>,
 	/// Signal strength, unit undocumented.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3846,11 +3920,7 @@ pub struct VideoInput {
 	#[serde(default, rename = "@version")]
 	pub version: String,
 	/// Channel the block belongs to, as printed.
-	#[serde(
-		default,
-		rename = "channelId",
-		skip_serializing_if = "Option::is_none"
-	)]
+	#[serde(default, rename = "channelId", skip_serializing_if = "Option::is_none")]
 	pub channel_id: Option<String>,
 	/// Brightness slider, 0–255.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3884,7 +3954,11 @@ pub struct VideoInput {
 	/// Corridor (9:16 rotation) mode — the only mirror/rotation-shaped tag
 	/// the protocol has; no setter in the reference client writes it, so
 	/// `bairelay` only echoes what the camera printed.
-	#[serde(default, rename = "corridorMode", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "corridorMode",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub corridor_mode: Option<String>,
 }
 
@@ -3897,11 +3971,7 @@ pub struct InputAdvanceCfg {
 	#[serde(default, rename = "@version")]
 	pub version: String,
 	/// Channel, where printed.
-	#[serde(
-		default,
-		rename = "channelId",
-		skip_serializing_if = "Option::is_none"
-	)]
+	#[serde(default, rename = "channelId", skip_serializing_if = "Option::is_none")]
 	pub channel_id: Option<String>,
 	/// Exposure sub-block.
 	#[serde(default, rename = "Exposure", skip_serializing_if = "Option::is_none")]
@@ -3992,7 +4062,11 @@ pub struct OsdChannelName {
 	#[serde(default, rename = "topLeftY", skip_serializing_if = "Option::is_none")]
 	pub top_left_y: Option<String>,
 	/// Watermark flag — a member of this block, not a root element.
-	#[serde(default, rename = "enWatermark", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "enWatermark",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub en_watermark: Option<String>,
 	/// Background-colour flag, as printed.
 	#[serde(default, rename = "enBgcolor", skip_serializing_if = "Option::is_none")]
@@ -4015,11 +4089,7 @@ pub struct Shelter {
 	#[serde(default, rename = "@version")]
 	pub version: String,
 	/// Channel, where printed.
-	#[serde(
-		default,
-		rename = "channelId",
-		skip_serializing_if = "Option::is_none"
-	)]
+	#[serde(default, rename = "channelId", skip_serializing_if = "Option::is_none")]
 	pub channel_id: Option<String>,
 	/// `1` = masking active, `0` = off.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4029,7 +4099,11 @@ pub struct Shelter {
 	pub max_num: Option<String>,
 	/// PTZ-only tracking masks: `bairelay` reads it to know the model has
 	/// them and never rewrites it.
-	#[serde(default, rename = "trackEnable", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "trackEnable",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub track_enable: Option<String>,
 }
 
@@ -4084,7 +4158,11 @@ pub struct MdScope {
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub rows: Option<String>,
 	/// Base64 bitmap, relayed untouched: 6144 bits the bridge does not decode.
-	#[serde(default, rename = "valueTable", skip_serializing_if = "Option::is_none")]
+	#[serde(
+		default,
+		rename = "valueTable",
+		skip_serializing_if = "Option::is_none"
+	)]
 	pub value_table: Option<String>,
 }
 
@@ -4098,11 +4176,7 @@ pub struct MdAlarm {
 	#[serde(default, rename = "@version")]
 	pub version: String,
 	/// Channel, where printed.
-	#[serde(
-		default,
-		rename = "channelId",
-		skip_serializing_if = "Option::is_none"
-	)]
+	#[serde(default, rename = "channelId", skip_serializing_if = "Option::is_none")]
 	pub channel_id: Option<String>,
 	/// The enable/sensitivity pair this shape exposes.
 	#[serde(
@@ -4946,12 +5020,27 @@ fn dingdong_list_container_decodes_the_field_capture() {
     "#
 	);
 	let parsed = BcXml::try_parse(capture.as_bytes()).unwrap();
-	let list = parsed.dingdong_list.as_ref().expect("the container itself decodes");
-	assert_eq!(list.max_pair_number.as_deref(), Some("5"), "how many chimes it will pair");
+	let list = parsed
+		.dingdong_list
+		.as_ref()
+		.expect("the container itself decodes");
+	assert_eq!(
+		list.max_pair_number.as_deref(),
+		Some("5"),
+		"how many chimes it will pair"
+	);
 	let chimes = parsed.dingdong_chimes();
-	assert_eq!(chimes.len(), 1, "one paired chime — not the empty block we used to read");
+	assert_eq!(
+		chimes.len(),
+		1,
+		"one paired chime — not the empty block we used to read"
+	);
 	let chime = &chimes[0];
-	assert_eq!(chime.identifier(), Some("882092649"), "the id that unlocks 485 / 609");
+	assert_eq!(
+		chime.identifier(),
+		Some("882092649"),
+		"the id that unlocks 485 / 609"
+	);
 	assert_eq!(chime.display_name(), Some("Reolink Chime"));
 	assert_eq!(chime.net_state(), Some("2"));
 	// `2` is NOT the documented `1`. Kept as printed and called what it is:
@@ -4987,12 +5076,22 @@ fn dingdong_events_decode_the_wrapped_field_capture() {
 	let parsed = BcXml::try_parse(capture.as_bytes()).unwrap();
 	let events = parsed.dingdong_events();
 	assert_eq!(events.len(), 1, "the wrapped reply IS the reply");
-	assert!(parsed.device_cfg.is_empty(), "and the bare-root field stays untouched by it");
+	assert!(
+		parsed.device_cfg.is_empty(),
+		"and the bare-root field stays untouched by it"
+	);
 	let dev = &events[0];
 	assert_eq!(dev.id.as_deref(), Some("882092649"));
 	assert_eq!(dev.name.as_deref(), Some("Reolink Chime"));
-	assert_eq!(dev.firm_version.as_deref(), Some("00A2"), "the child <version>, not the attribute");
-	assert_eq!(dev.version, "", "the reply carries no version attribute on deviceCfg");
+	assert_eq!(
+		dev.firm_version.as_deref(),
+		Some("00A2"),
+		"the child <version>, not the attribute"
+	);
+	assert_eq!(
+		dev.version, "",
+		"the reply carries no version attribute on deviceCfg"
+	);
 	let melodies = &dev.alarmin_cfg;
 	assert_eq!(melodies.len(), 4);
 	assert_eq!(melodies[0].type_.as_deref(), Some("visitor"));
@@ -5028,7 +5127,10 @@ fn dingdong_ctrl_accepts_bopen_and_enable_without_inventing_the_other() {
 	.unwrap();
 	let ctrl = parsed.dingdong_ctrl.unwrap();
 	assert_eq!(ctrl.enable.as_deref(), Some("1"));
-	assert_eq!(ctrl.bopen, None, "a camera that said `enable` never gets a `bopen` back");
+	assert_eq!(
+		ctrl.bopen, None,
+		"a camera that said `enable` never gets a `bopen` back"
+	);
 	assert_eq!(ctrl.switch_state(), Some("1"));
 	assert_eq!(ctrl.time.as_deref(), Some("30"));
 
@@ -5041,12 +5143,23 @@ fn dingdong_ctrl_accepts_bopen_and_enable_without_inventing_the_other() {
 	assert_eq!(ctrl.enable, None);
 
 	// The write keeps the spelling and stamps the documented frame tags.
-	let wire = String::from_utf8(BcXml::body_with_ding_dong_ctrl(&ctrl).serialize(vec![]).unwrap()).unwrap();
+	let wire = String::from_utf8(
+		BcXml::body_with_ding_dong_ctrl(&ctrl)
+			.serialize(vec![])
+			.unwrap(),
+	)
+	.unwrap();
 	assert!(wire.contains("<opt>machineStateSet</opt>"), "{wire}");
 	assert!(wire.contains("<bopen>0</bopen>"), "{wire}");
 	assert!(wire.contains("<bsave>1</bsave>"), "{wire}");
-	assert!(!wire.contains("<enable>"), "must not add the spelling the camera didn't use: {wire}");
-	assert!(!wire.contains("<time>"), "must not invent a tag the read omitted: {wire}");
+	assert!(
+		!wire.contains("<enable>"),
+		"must not add the spelling the camera didn't use: {wire}"
+	);
+	assert!(
+		!wire.contains("<time>"),
+		"must not invent a tag the read omitted: {wire}"
+	);
 }
 
 /// The 486 reply repeats `<deviceCfg>`, each with repeated `<alarminCfg>`,
@@ -5076,7 +5189,10 @@ fn dingdong_device_cfg_decodes_repeated_blocks_and_both_switch_spellings() {
 	assert_eq!(events[0].state(), Some("1"));
 	assert_eq!(events[0].music_id.as_deref(), Some("2"));
 	assert_eq!(events[1].state(), Some("0"));
-	assert_eq!(events[1].valid, None, "the `switch` spelling must not be mirrored into `valid`");
+	assert_eq!(
+		events[1].valid, None,
+		"the `switch` spelling must not be mirrored into `valid`"
+	);
 	// A missing musicId stays missing — the melody of an entry the camera
 	// didn't print is never implied.
 	assert_eq!(parsed.device_cfg[1].alarmin_cfg[0].music_id, None);
@@ -5087,13 +5203,19 @@ fn dingdong_device_cfg_decodes_repeated_blocks_and_both_switch_spellings() {
 	// WITHOUT the read-only `ringId` — verified there against the wire.
 	let mut write_frame = parsed.device_cfg[0].clone();
 	write_frame.ring_id = None;
-	let wire =
-		String::from_utf8(BcXml::body_with_ding_dong_cfg(&write_frame).serialize(vec![]).unwrap())
-			.unwrap();
+	let wire = String::from_utf8(
+		BcXml::body_with_ding_dong_cfg(&write_frame)
+			.serialize(vec![])
+			.unwrap(),
+	)
+	.unwrap();
 	assert!(wire.contains("<dingdongCfg"), "{wire}");
 	assert!(wire.contains("<id>1</id>"), "{wire}");
 	assert!(wire.contains("<musicId>2</musicId>"), "{wire}");
-	assert!(!wire.contains("<ringId>"), "ringId is not part of the documented write frame: {wire}");
+	assert!(
+		!wire.contains("<ringId>"),
+		"ringId is not part of the documented write frame: {wire}"
+	);
 }
 
 /// The 485 frames are exactly the documented tag sets: the read asks with
@@ -5101,18 +5223,35 @@ fn dingdong_device_cfg_decodes_repeated_blocks_and_both_switch_spellings() {
 /// silent write stamps the hard-coded type but no `<opt>`.
 #[test]
 fn dingdong_request_frames_carry_only_the_documented_tags() {
-	let wire = String::from_utf8(BcXml::body_ding_dong_opt_get("1").serialize(vec![]).unwrap()).unwrap();
+	let wire = String::from_utf8(
+		BcXml::body_ding_dong_opt_get("1")
+			.serialize(vec![])
+			.unwrap(),
+	)
+	.unwrap();
 	assert!(wire.contains("<dingdongDeviceOpt"), "{wire}");
 	assert!(wire.contains("<opt>getParam</opt>"), "{wire}");
 	assert!(wire.contains("<id>1</id>"), "{wire}");
-	assert!(!wire.contains("<volLevel>"), "a read must not carry writable tags: {wire}");
+	assert!(
+		!wire.contains("<volLevel>"),
+		"a read must not carry writable tags: {wire}"
+	);
 
-	let wire = String::from_utf8(BcXml::body_ding_dong_ctrl_get().serialize(vec![]).unwrap()).unwrap();
+	let wire =
+		String::from_utf8(BcXml::body_ding_dong_ctrl_get().serialize(vec![]).unwrap()).unwrap();
 	assert!(wire.contains("<opt>machineStateGet</opt>"), "{wire}");
 
-	let wire = String::from_utf8(BcXml::body_ding_dong_silent_get("1").serialize(vec![]).unwrap()).unwrap();
+	let wire = String::from_utf8(
+		BcXml::body_ding_dong_silent_get("1")
+			.serialize(vec![])
+			.unwrap(),
+	)
+	.unwrap();
 	assert!(wire.contains("<dingdongSilentMode"), "{wire}");
-	assert!(!wire.contains("<time>"), "the read carries only the id: {wire}");
+	assert!(
+		!wire.contains("<time>"),
+		"the read carries only the id: {wire}"
+	);
 
 	let wire = String::from_utf8(
 		BcXml::body_with_ding_dong_silent(&DingDongSilent {
@@ -5127,7 +5266,10 @@ fn dingdong_request_frames_carry_only_the_documented_tags() {
 	.unwrap();
 	assert!(wire.contains("<id>1</id>"), "{wire}");
 	assert!(wire.contains("<time>0</time>"), "{wire}");
-	assert!(wire.contains("<type>63</type>"), "the documented frame type must survive: {wire}");
+	assert!(
+		wire.contains("<type>63</type>"),
+		"the documented frame type must survive: {wire}"
+	);
 }
 
 /// Guard on `BcXml`'s footprint. The struct is moved whole on the stack all

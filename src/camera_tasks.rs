@@ -308,10 +308,7 @@ pub(crate) async fn report_alarm_update(
 			// Motion has been published: that is a wake, so a read window opens.
 			// After the publication, as with the press.
 			if let Some(handle) = wake {
-				crate::burst::trigger(
-					std::sync::Arc::clone(handle),
-					crate::burst::Wake::Motion,
-				);
+				crate::burst::trigger(std::sync::Arc::clone(handle), crate::burst::Wake::Motion);
 			}
 		}
 		MotionStatus::Stop(_) => {
@@ -370,13 +367,7 @@ pub(crate) async fn report_alarm_update(
 		"Alarm push"
 	);
 	if update.doorbell_press {
-		report_doorbell_press(
-			camera_name,
-			publisher,
-			status_cache,
-			wake,
-		)
-		.await;
+		report_doorbell_press(camera_name, publisher, status_cache, wake).await;
 	}
 }
 

@@ -314,12 +314,12 @@ impl AdpcmEncoder {
 						self.decoder.predictor = i32::from(sample);
 						self.header = Some(self.current_header());
 						continue;
-					},
+					}
 					HeaderConvention::RepeatPrevious => {
 						// First sample of a block: stamp the state the camera's
 						// decoder must start from, before this sample moves it.
 						self.header = Some(self.current_header());
-					},
+					}
 				}
 			}
 			let nibble = self.quantise(sample);
@@ -661,7 +661,10 @@ mod encoder_tests {
 	#[test]
 	fn blocks_are_516_bytes_and_parse_under_both_conventions() {
 		let samples = sine(3000, 12000.0);
-		for convention in [HeaderConvention::SampleInHeader, HeaderConvention::RepeatPrevious] {
+		for convention in [
+			HeaderConvention::SampleInHeader,
+			HeaderConvention::RepeatPrevious,
+		] {
 			let (wire, out) = round_trip(&samples, convention);
 			assert_eq!(
 				wire.len(),
@@ -760,7 +763,11 @@ mod encoder_tests {
 		let mut enc = AdpcmEncoder::from_length_per_encoder(1024);
 		let mut wire = Vec::new();
 		enc.encode(&[5000, -5000].repeat(1025), &mut wire);
-		assert_eq!(wire.len(), 2 * 516, "1025 samples per block, exactly two of them");
+		assert_eq!(
+			wire.len(),
+			2 * 516,
+			"1025 samples per block, exactly two of them"
+		);
 		// The very first block legitimately starts from the silent state.
 		assert_eq!(wire[2], 0, "block 1 starts at step index 0");
 		// A ±5000 square wave drives the step index to the top of the table;

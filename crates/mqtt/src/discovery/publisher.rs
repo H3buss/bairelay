@@ -19,8 +19,8 @@ use crate::settings::Family;
 use super::{
 	absent_hardware_retractions, build_ai_binary_sensors, build_battery, build_camera,
 	build_doorbell, build_feature_entities, build_floodlight_light, build_floodlight_tasks_switch,
-	build_ir, build_led, build_motion, build_pir, build_pt_buttons, build_ptz_presets, build_reboot,
-	build_siren, CameraCapabilitiesView, DiscoveryContext, Feature,
+	build_ir, build_led, build_motion, build_pir, build_pt_buttons, build_ptz_presets,
+	build_reboot, build_siren, CameraCapabilitiesView, DiscoveryContext, Feature,
 };
 
 /// Per-camera enable toggles. Mirrors the binary's per-camera
@@ -757,7 +757,11 @@ mod tests {
 			publisher.mark_family_read("Doorbell", family, true);
 		}
 		let out = publisher.compute_payloads("Doorbell", None, None, caps, &flags, &presets);
-		assert!(out.len() > 40, "the published set is truncated: {} entities", out.len());
+		assert!(
+			out.len() > 40,
+			"the published set is truncated: {} entities",
+			out.len()
+		);
 
 		let mut published: Vec<String> = Vec::with_capacity(out.len());
 		for (topic, payload) in &out {
@@ -825,7 +829,6 @@ mod tests {
 		// entities at once (the PTZ directions), so the two counts are not comparable.
 		// Coverage is asserted label by label above, which is the only form of this
 		// promise that can actually go red.
-
 	}
 
 	/// The published label says **what it is**, never to whom it belongs. Home Assistant
@@ -855,12 +858,22 @@ mod tests {
 				}
 			}
 			let out = publisher.compute_payloads("Doorbell", None, None, caps, &flags, &presets);
-			let state = if promotion { "after promotion" } else { "at startup" };
-			assert!(out.len() > 40, "published set truncated ({state}): {} entities", out.len());
+			let state = if promotion {
+				"after promotion"
+			} else {
+				"at startup"
+			};
+			assert!(
+				out.len() > 40,
+				"published set truncated ({state}): {} entities",
+				out.len()
+			);
 			let mut noms: Vec<String> = Vec::with_capacity(out.len());
 			for (topic, payload) in &out {
 				let v: serde_json::Value = serde_json::from_slice(payload).unwrap();
-				let label = v["name"].as_str().unwrap_or_else(|| panic!("entity without a name: {topic}"));
+				let label = v["name"]
+					.as_str()
+					.unwrap_or_else(|| panic!("entity without a name: {topic}"));
 				assert!(
 					!label.to_lowercase().starts_with("doorbell"),
 					"the label {label:?} restarts the device name ({topic}, {state})"
@@ -874,7 +887,10 @@ mod tests {
 			}
 			noms.sort();
 			if let Some(dup) = noms.windows(2).find(|w| w[0] == w[1]) {
-				panic!("two entities of the device carry the label {:?} ({state})", dup[0]);
+				panic!(
+					"two entities of the device carry the label {:?} ({state})",
+					dup[0]
+				);
 			}
 		}
 	}
@@ -937,12 +953,18 @@ mod tests {
 	fn a_removed_settings_family_leaves_no_topic() {
 		// `[mqtt.discovery] features = [...]` removes whole families:
 		// nothing may be left of them, otherwise an HA entity whose state never
-// fills.
+		// fills.
 		let caps = CameraCapabilitiesView::default();
 		let flags = all_flags_on();
 		let compute = |features: &[Feature]| {
-			publisher_with_features(features)
-				.compute_payloads("frontdoor", None, None, caps, &flags, &[])
+			publisher_with_features(features).compute_payloads(
+				"frontdoor",
+				None,
+				None,
+				caps,
+				&flags,
+				&[],
+			)
 		};
 		let tout = compute(&Feature::ALL);
 		let sans_audio: Vec<Feature> = Feature::ALL
@@ -1259,7 +1281,14 @@ mod tests {
 		// 1. No setting has been read yet: the general volume is a sensor
 		// one cannot touch.
 		publisher
-			.publish("cam-general", Some("10.0.0.1:9000"), None, caps, &flags, &[])
+			.publish(
+				"cam-general",
+				Some("10.0.0.1:9000"),
+				None,
+				caps,
+				&flags,
+				&[],
+			)
 			.await
 			.expect("premier publish");
 		let first = mock.published();
@@ -1268,7 +1297,10 @@ mod tests {
 			.position(|(t, p, r)| t == sensor_topic && !p.is_empty() && *r)
 			.expect("the general volume must be published as a sensor before any read");
 		let v: serde_json::Value = serde_json::from_slice(&first[lu].1).expect("json");
-		assert!(v.get("command_topic").is_none(), "a sensor offers a command: {v}");
+		assert!(
+			v.get("command_topic").is_none(),
+			"a sensor offers a command: {v}"
+		);
 		assert!(
 			!first.iter().any(|(t, _, _)| t == curseur),
 			"a slider was published for a value the camera never sent"
@@ -1281,7 +1313,14 @@ mod tests {
 			"the family was supposed to change state"
 		);
 		publisher
-			.publish("cam-general", Some("10.0.0.1:9000"), None, caps, &flags, &[])
+			.publish(
+				"cam-general",
+				Some("10.0.0.1:9000"),
+				None,
+				caps,
+				&flags,
+				&[],
+			)
 			.await
 			.expect("second publish");
 		let after = mock.published();
@@ -1306,7 +1345,14 @@ mod tests {
 		assert!(publisher.mark_family_read("cam-general", Family::Audio, false));
 		let before = mock.published().len();
 		publisher
-			.publish("cam-general", Some("10.0.0.1:9000"), None, caps, &flags, &[])
+			.publish(
+				"cam-general",
+				Some("10.0.0.1:9000"),
+				None,
+				caps,
+				&flags,
+				&[],
+			)
 			.await
 			.expect("third publish");
 		let revenu = mock.published();
@@ -1358,10 +1404,19 @@ mod tests {
 		);
 
 		// The camera answered `<MdAlarm>` since: no write possible anymore.
-		assert!(publisher.mark_family_read("cam-mv", Family::Motion, false), "devait redescendre");
-		assert!(!publisher.mark_family_read("cam-mv", Family::Motion, false), "already come back down");
+		assert!(
+			publisher.mark_family_read("cam-mv", Family::Motion, false),
+			"devait redescendre"
+		);
+		assert!(
+			!publisher.mark_family_read("cam-mv", Family::Motion, false),
+			"already come back down"
+		);
 		let read = states_de("/status/motion/");
-		assert!(!read.is_empty(), "the motion family publishes nothing anymore");
+		assert!(
+			!read.is_empty(),
+			"the motion family publishes nothing anymore"
+		);
 		for (topic, payload) in &read {
 			let v: serde_json::Value = serde_json::from_slice(payload).expect("json");
 			assert!(

@@ -762,7 +762,10 @@ fn xml_talk_ability_measured_two_audio_stream_modes() {
 	assert_eq!(ta.duplex_list[0].duplex, vec!["FDX".to_string()]);
 	assert_eq!(
 		ta.audio_stream_mode_list[0].audio_stream_mode,
-		vec!["followVideoStream".to_string(), "mixAudioStream".to_string()]
+		vec![
+			"followVideoStream".to_string(),
+			"mixAudioStream".to_string()
+		]
 	);
 	let configs = &ta.audio_config_list[0].audio_config;
 	assert_eq!(configs.len(), 1);
@@ -809,7 +812,10 @@ fn xml_talk_ability_multiple_duplex_and_audio_configs() {
 	);
 	let parsed = assert_xml_roundtrip_via_bcxml(xml);
 	let ta = parsed.talk_ability.as_ref().unwrap();
-	assert_eq!(ta.duplex_list[0].duplex, vec!["FDX".to_string(), "FBX".to_string()]);
+	assert_eq!(
+		ta.duplex_list[0].duplex,
+		vec!["FDX".to_string(), "FBX".to_string()]
+	);
 	let configs = &ta.audio_config_list[0].audio_config;
 	assert_eq!(configs.len(), 2);
 	assert_eq!(configs[0].length_per_encoder, 1024);

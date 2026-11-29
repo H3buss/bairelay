@@ -1,7 +1,7 @@
 //! Status publishing helpers for pushing camera state to MQTT.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
@@ -160,7 +160,11 @@ impl<'a> StatusPublisher<'a> {
 		let Some((previous, cible)) = self.presence.transition(reachable) else {
 			return Ok(());
 		};
-		let payload = if reachable { "reachable" } else { "unreachable" };
+		let payload = if reachable {
+			"reachable"
+		} else {
+			"unreachable"
+		};
 		let topic = topics::presence(&self.topic_prefix, &self.camera_name);
 		match self
 			.client
@@ -307,9 +311,7 @@ impl<'a> StatusPublisher<'a> {
 	) -> Result<(), MqttError> {
 		let topic =
 			topics::status_setting(&self.topic_prefix, &self.camera_name, family.slug(), leaf);
-		self.client
-			.publish_retained(&topic, value.as_bytes())
-			.await
+		self.client.publish_retained(&topic, value.as_bytes()).await
 	}
 
 	/// A setting that is a switch: `on`/`off`, exactly the two
@@ -339,11 +341,7 @@ impl<'a> StatusPublisher<'a> {
 	/// A family's block in JSON (retained): for automations and
 	/// diagnostics. The Home Assistant entities consume the leaves
 	/// scalaires.
-	pub async fn publish_settings_json(
-		&self,
-		family: Family,
-		json: &str,
-	) -> Result<(), MqttError> {
+	pub async fn publish_settings_json(&self, family: Family, json: &str) -> Result<(), MqttError> {
 		let topic =
 			topics::status_settings_json(&self.topic_prefix, &self.camera_name, family.slug());
 		self.client.publish_retained(&topic, json.as_bytes()).await
@@ -385,7 +383,9 @@ impl<'a> StatusPublisher<'a> {
 		let topic =
 			topics::status_setting_reason(&self.topic_prefix, &self.camera_name, family.slug());
 		let propre = publishable_reason(reason);
-		self.client.publish_retained(&topic, propre.as_bytes()).await
+		self.client
+			.publish_retained(&topic, propre.as_bytes())
+			.await
 	}
 
 	/// Erases a family's reason: it just answered, the previous
@@ -395,7 +395,6 @@ impl<'a> StatusPublisher<'a> {
 			topics::status_setting_reason(&self.topic_prefix, &self.camera_name, family.slug());
 		self.client.publish_retained(&topic, b"").await
 	}
-
 }
 
 /// Maximum length of a reason. A retained topic is re-read at every Home
@@ -410,8 +409,14 @@ pub(crate) const REASON_MASKED: &str = "reason hidden: it could have contained a
 /// built by the bridge contains one; this belt holds the promise
 /// "never a secret in a retained topic" even if a caller passes the
 /// raw text of a camera error.
-const REASON_FORBIDDEN: [&str; 6] =
-	["password", "passwd", "mot de passe", "token", "secret", "apikey"];
+const REASON_FORBIDDEN: [&str; 6] = [
+	"password",
+	"passwd",
+	"mot de passe",
+	"token",
+	"secret",
+	"apikey",
+];
 
 /// Puts a refusal reason in a state fit to be retained on the broker: one
 /// single line, no XML tag, no secret, bounded to [`REASON_MAX`] characters.
@@ -690,8 +695,7 @@ mod tests {
 		// has answered.
 		let (c, mock) = crate::test_support::mock_client();
 		let pub_ = StatusPublisher::new(&c, "bairelay", "cam1");
-		pub_
-			.publish_family_reason(Family::Motion, "the camera answered MdAlarm: not writable")
+		pub_.publish_family_reason(Family::Motion, "the camera answered MdAlarm: not writable")
 			.await
 			.unwrap();
 		pub_.clear_family_reason(Family::Motion).await.unwrap();
@@ -700,10 +704,16 @@ mod tests {
 			vec![
 				(
 					"bairelay/cam1/status/motion/reason".to_string(),
-					"the camera answered MdAlarm: not writable".as_bytes().to_vec(),
+					"the camera answered MdAlarm: not writable"
+						.as_bytes()
+						.to_vec(),
 					true
 				),
-				("bairelay/cam1/status/motion/reason".to_string(), Vec::new(), true),
+				(
+					"bairelay/cam1/status/motion/reason".to_string(),
+					Vec::new(),
+					true
+				),
 			]
 		);
 	}
@@ -737,7 +747,11 @@ mod tests {
 			"a reason fits on one line"
 		);
 		let long = publishable_reason(&"a".repeat(4000));
-		assert!(long.chars().count() <= REASON_MAX, "{} characters", long.chars().count());
+		assert!(
+			long.chars().count() <= REASON_MAX,
+			"{} characters",
+			long.chars().count()
+		);
 		assert!(long.ends_with('…'), "{long}");
 	}
 

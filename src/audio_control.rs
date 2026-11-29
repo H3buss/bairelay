@@ -179,8 +179,7 @@ pub fn round_trip(
 	// is nothing. `input_holds` runs the same test on the file itself, so the
 	// reader can see the floor a clean stream sits at.
 	let period = if blocks > 0 { out.len() / blocks } else { 0 };
-	let (seam_holds, other_holds, hold_slope_mean, hold_slope_max) =
-		count_holds(&out, n, period);
+	let (seam_holds, other_holds, hold_slope_mean, hold_slope_max) = count_holds(&out, n, period);
 	let (input_holds, _, _, _) = count_holds(samples, samples.len(), period);
 
 	let mut sum_sq = 0.0f64;
@@ -238,7 +237,11 @@ pub fn round_trip(
 		aligned_samples: aligned.len(),
 		surplus: out.len().saturating_sub(samples.len()),
 		block_samples,
-		rmse: if n > 0 { (sum_sq / n as f64).sqrt() } else { 0.0 },
+		rmse: if n > 0 {
+			(sum_sq / n as f64).sqrt()
+		} else {
+			0.0
+		},
 		mean_abs: if n > 0 {
 			sum_abs as f64 / n as f64
 		} else {
@@ -589,7 +592,10 @@ fn print_report(r: &Report) {
 		 the input file itself holds {}); mean slope swallowed {:.0} counts, max {:.0}",
 		r.seam_holds, r.other_holds, r.input_holds, r.hold_slope_mean, r.hold_slope_max
 	);
-	println!("  tail of the played stream (last 8 samples, pad included): {:?}", r.tail);
+	println!(
+		"  tail of the played stream (last 8 samples, pad included): {:?}",
+		r.tail
+	);
 	println!("  worst errors (sample, sample % block, |error|):");
 	for (i, m, e) in &r.worst {
 		println!("    {i:>8}  {m:>5}  {e:>6}");
@@ -622,9 +628,7 @@ fn print_report(r: &Report) {
 
 /// `--bench`: print the measured timer behaviour.
 pub async fn run_jitter(steps: usize, step_ms: u64) {
-	println!(
-		"audio-check: pacing bench, {steps} sleeps of {step_ms} ms, no camera and no network"
-	);
+	println!("audio-check: pacing bench, {steps} sleeps of {step_ms} ms, no camera and no network");
 	let j = measure_jitter(step_ms, steps).await;
 	println!(
 		"  relative sleeps (how talk() paced before the fix: a fresh {step_ms} ms sleep per \

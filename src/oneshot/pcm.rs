@@ -148,7 +148,10 @@ impl FmtChunk {
 			problems.push(format!("depth is {} bits, needs 16", self.bits));
 		}
 		if self.channels != 1 {
-			problems.push(format!("channel count is {}, needs 1 (mono)", self.channels));
+			problems.push(format!(
+				"channel count is {}, needs 1 (mono)",
+				self.channels
+			));
 		}
 		if self.sample_rate != TALK_SAMPLE_RATE {
 			problems.push(format!(
@@ -159,7 +162,11 @@ impl FmtChunk {
 		if problems.is_empty() {
 			return None;
 		}
-		let channel_word = if self.channels == 1 { "channel" } else { "channels" };
+		let channel_word = if self.channels == 1 {
+			"channel"
+		} else {
+			"channels"
+		};
 		Some(format!(
 			"found {} {channel_word} / {} Hz / {} bits / {}; {}; the talk path is fixed at 16000 Hz mono 16-bit signed PCM — re-encode the file (for example: ffmpeg -i INPUT -ar 16000 -ac 1 -sample_fmt s16 OUTPUT.wav)",
 			self.channels,
@@ -231,12 +238,13 @@ fn parse_wav(bytes: &[u8]) -> Result<PcmInput> {
 		pos = body_end + usize::from(size % 2 == 1);
 	}
 
-	let fmt = fmt
-		.ok_or_else(|| anyhow!("no usable \"fmt \" chunk in this WAV (header truncated?)"))?;
+	let fmt =
+		fmt.ok_or_else(|| anyhow!("no usable \"fmt \" chunk in this WAV (header truncated?)"))?;
 	if let Some(reason) = fmt.reject_reason() {
 		return Err(anyhow!(reason));
 	}
-	let data = data.ok_or_else(|| anyhow!("WAV has a usable \"fmt \" chunk but no \"data\" chunk"))?;
+	let data =
+		data.ok_or_else(|| anyhow!("WAV has a usable \"fmt \" chunk but no \"data\" chunk"))?;
 
 	let pairs = data.len() / 2;
 	let dropped_bytes = data.len() - pairs * 2;

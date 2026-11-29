@@ -243,7 +243,10 @@ pub fn decode_announcement(buf: &[u8]) -> Result<Announcement, AnnouncementError
 	let frame_bytes = little(buf, HEADER + UID_WIDTH);
 	let computed = calc_crc(body);
 	if frame_bytes != computed {
-		return Err(AnnouncementError::Crc { frame_bytes, computed });
+		return Err(AnnouncementError::Crc {
+			frame_bytes,
+			computed,
+		});
 	}
 	// Same table, same seed as discovery: nothing is duplicated here.
 	let plain = decrypt(tid, body);
@@ -272,7 +275,12 @@ fn decode_uid(field: &[u8]) -> Result<String, AnnouncementError> {
 
 /// Little-endian word at `offset`. The caller already bounded the frame.
 fn little(buf: &[u8], offset: usize) -> u32 {
-	u32::from_le_bytes([buf[offset], buf[offset + 1], buf[offset + 2], buf[offset + 3]])
+	u32::from_le_bytes([
+		buf[offset],
+		buf[offset + 1],
+		buf[offset + 2],
+		buf[offset + 3],
+	])
 }
 
 #[cfg(test)]
@@ -337,7 +345,8 @@ mod tests {
 	fn all_eight_captures_decode() {
 		for (label, frame_bytes, uid, event, reason, duration) in CAPTURES {
 			let frame = hex(frame_bytes);
-			let claimed = decode_announcement(&frame).unwrap_or_else(|e| panic!("{label} rejected: {e}"));
+			let claimed =
+				decode_announcement(&frame).unwrap_or_else(|e| panic!("{label} rejected: {e}"));
 			assert_eq!(claimed.uid(), *uid, "{label}: uid");
 			assert_eq!(claimed.event(), *event, "{label}: event");
 			assert_eq!(claimed.reason(), *reason, "{label}: reason");
@@ -366,7 +375,10 @@ mod tests {
 		let mut wrong_magic = base();
 		wrong_magic[0] ^= 0x01;
 		let err = decode_announcement(&wrong_magic).expect_err("not an announcement at all");
-		assert!(matches!(err, AnnouncementError::Magic(_)), "the first arm is the magic: {err:?}");
+		assert!(
+			matches!(err, AnnouncementError::Magic(_)),
+			"the first arm is the magic: {err:?}"
+		);
 	}
 
 	#[test]
@@ -415,9 +427,18 @@ mod tests {
 		let discovery: &[u8] = include_bytes!("samples/udp_negotiate_disc.bin");
 		let ack: &[u8] = include_bytes!("samples/udp_ack.bin");
 		let data: &[u8] = include_bytes!("samples/udp_data.bin");
-		assert_eq!(decode_announcement(discovery), Err(AnnouncementError::Magic(0x2a87_cf3a)));
-		assert_eq!(decode_announcement(ack), Err(AnnouncementError::Magic(0x2a87_cf20)));
-		assert_eq!(decode_announcement(data), Err(AnnouncementError::Magic(0x2a87_cf10)));
+		assert_eq!(
+			decode_announcement(discovery),
+			Err(AnnouncementError::Magic(0x2a87_cf3a))
+		);
+		assert_eq!(
+			decode_announcement(ack),
+			Err(AnnouncementError::Magic(0x2a87_cf20))
+		);
+		assert_eq!(
+			decode_announcement(data),
+			Err(AnnouncementError::Magic(0x2a87_cf10))
+		);
 	}
 
 	#[test]
@@ -450,10 +471,16 @@ mod tests {
 		assert!(matches!(err, AnnouncementError::Json(_)), "{err}");
 		// Body that is not even text.
 		let frame = build_frame(0x1234, b"9527000SYNTHTEST", &[0xffu8; 12]);
-		assert_eq!(decode_announcement(&frame), Err(AnnouncementError::Encoding));
+		assert_eq!(
+			decode_announcement(&frame),
+			Err(AnnouncementError::Encoding)
+		);
 		// A JSON object without `event` is not an announcement either.
 		let frame = build_frame(0x1234, b"9527000SYNTHTEST", br#"{"autre":1}"#);
-		assert!(matches!(decode_announcement(&frame), Err(AnnouncementError::Json(_))));
+		assert!(matches!(
+			decode_announcement(&frame),
+			Err(AnnouncementError::Json(_))
+		));
 	}
 
 	#[test]
@@ -487,23 +514,38 @@ mod tests {
 		);
 		assert_eq!(plain.len(), MAX_BODY);
 		let frame = build_frame(0x1234, b"9527000SYNTHTEST", plain.as_bytes());
-		assert_eq!(decode_announcement(&frame).expect("256 bytes pass").event(), 4);
+		assert_eq!(
+			decode_announcement(&frame).expect("256 bytes pass").event(),
+			4
+		);
 	}
 
 	#[test]
 	fn the_reserved_words_are_checked() {
 		let mut frame = base();
 		frame[12..16].copy_from_slice(&0u32.to_le_bytes());
-		assert_eq!(decode_announcement(&frame), Err(AnnouncementError::Reserved(0)));
+		assert_eq!(
+			decode_announcement(&frame),
+			Err(AnnouncementError::Reserved(0))
+		);
 		let mut frame = base();
 		frame[16..20].copy_from_slice(&1u32.to_le_bytes());
-		assert_eq!(decode_announcement(&frame), Err(AnnouncementError::Padding(1)));
+		assert_eq!(
+			decode_announcement(&frame),
+			Err(AnnouncementError::Padding(1))
+		);
 	}
 
 	#[test]
 	fn a_truncated_frame_is_rejected() {
-		assert_eq!(decode_announcement(&[]), Err(AnnouncementError::TooShort(0)));
-		assert_eq!(decode_announcement(&[0x31, 0xcf, 0x87]), Err(AnnouncementError::TooShort(3)));
+		assert_eq!(
+			decode_announcement(&[]),
+			Err(AnnouncementError::TooShort(0))
+		);
+		assert_eq!(
+			decode_announcement(&[0x31, 0xcf, 0x87]),
+			Err(AnnouncementError::TooShort(3))
+		);
 		// Right magic, but truncated before the header ends.
 		let mut frame = base();
 		frame.truncate(BODY_START - 1);

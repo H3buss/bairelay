@@ -306,8 +306,7 @@ impl Reader {
 			// read burst when it holds one.
 			return Heard::Press(Arc::clone(handle));
 		}
-		if announcement.event() == EVENT_PRESS_END && announcement.reason() == Some(REASON_BUTTON)
-		{
+		if announcement.event() == EVENT_PRESS_END && announcement.reason() == Some(REASON_BUTTON) {
 			// Only reachable when `is_press` refused the pair, which for this pair now
 			// means one thing: the announced button activity outlasted the press
 			// window, so the camera is closing its session and nobody rang. Logging it
@@ -488,8 +487,14 @@ mod tests {
 	/// `tid`, cycled over the body and XORed. Symmetric, so it encrypts and decrypts.
 	fn body_cipher(tid: u32, buf: &[u8]) -> Vec<u8> {
 		const XML_KEY: [u32; 8] = [
-			0x1f2d_3c4b, 0x5a6c_7f8d, 0x3817_2e4b, 0x8271_635a, 0x863f_1a2b, 0xa5c6_f7d8,
-			0x8371_e1b4, 0x17f2_d3a5,
+			0x1f2d_3c4b,
+			0x5a6c_7f8d,
+			0x3817_2e4b,
+			0x8271_635a,
+			0x863f_1a2b,
+			0xa5c6_f7d8,
+			0x8371_e1b4,
+			0x17f2_d3a5,
 		];
 		buf.iter()
 			.zip(
@@ -860,7 +865,10 @@ mod tests {
 		});
 		let cancel = CancellationToken::new();
 		let mut reader = reader_for(Arc::clone(&handle), cancel.clone());
-		assert!(!matches!(reader.hear(&decode(PRESS_FRAME)), Heard::Read), "event 4 confirms, it does not wake");
+		assert!(
+			!matches!(reader.hear(&decode(PRESS_FRAME)), Heard::Read),
+			"event 4 confirms, it does not wake"
+		);
 		assert_eq!(handle.wake_lock().count(), 0, "no lock was taken");
 		cancel.cancel();
 	}
@@ -877,7 +885,10 @@ mod tests {
 		});
 		let cancel = CancellationToken::new();
 		let mut reader = reader_for(Arc::clone(&handle), cancel.clone());
-		assert!(matches!(reader.hear(&decode(WAKE_FRAME)), Heard::Read), "the first one asks");
+		assert!(
+			matches!(reader.hear(&decode(WAKE_FRAME)), Heard::Read),
+			"the first one asks"
+		);
 		assert!(
 			!matches!(reader.hear(&decode(WAKE_FRAME)), Heard::Read),
 			"the second one must be refused while the first is still running"
@@ -898,7 +909,10 @@ mod tests {
 		});
 		let cancel = CancellationToken::new();
 		let mut reader = reader_for(Arc::clone(&handle), cancel.clone());
-		assert!(matches!(reader.hear(&decode(WAKE_FRAME)), Heard::Read), "the first read goes out");
+		assert!(
+			matches!(reader.hear(&decode(WAKE_FRAME)), Heard::Read),
+			"the first read goes out"
+		);
 		assert!(lock_appears(&handle).await);
 		// Let the read finish against an address that never answers: it obtains no
 		// session, so it writes nothing to the interval.
@@ -927,7 +941,11 @@ mod tests {
 		let mut reader = reader_for(Arc::clone(&handle), cancel.clone());
 		assert!(matches!(reader.hear(&decode(WAKE_FRAME)), Heard::Read));
 		assert!(!matches!(reader.hear(&decode(WAKE_FRAME)), Heard::Read));
-		assert_eq!(reader.guards.len(), 1, "one guard, keyed by the camera name");
+		assert_eq!(
+			reader.guards.len(),
+			1,
+			"one guard, keyed by the camera name"
+		);
 		assert!(reader.guards.contains_key("Doorbell"));
 		cancel.cancel();
 	}
@@ -960,7 +978,10 @@ mod tests {
 			reader.note_unknown(&format!("UID{i:08}"), EVENT_WAKE);
 		}
 		assert_eq!(reader.unknown_uids.len(), UNKNOWN_UIDS_MAX, "capped");
-		assert_eq!(reader.unknown_overflow, 30, "the rest are counted, not stored");
+		assert_eq!(
+			reader.unknown_overflow, 30,
+			"the rest are counted, not stored"
+		);
 		cancel.cancel();
 	}
 
@@ -995,6 +1016,10 @@ mod tests {
 		let pending = Arc::new(AtomicUsize::new(0));
 		let dropped = Arc::new(AtomicUsize::new(0));
 		observer(tx, Arc::clone(&pending), dropped)(decode(WAKE_FRAME));
-		assert_eq!(pending.load(Ordering::Relaxed), 0, "the counter does not leak");
+		assert_eq!(
+			pending.load(Ordering::Relaxed),
+			0,
+			"the counter does not leak"
+		);
 	}
 }

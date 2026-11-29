@@ -21,7 +21,7 @@
 
 use std::str;
 
-	/// The setting families, as they appear in the topics.
+/// The setting families, as they appear in the topics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Family {
 	/// `<audioCfg>` (264/265): the intercom.
@@ -218,7 +218,10 @@ pub enum SettingCommand {
 	ChimeVolume(String),
 	/// Make it ring: melody `music_id` on chime `chime_id` (or on the paired one
 	/// when no id is given).
-	ChimeRing { chime_id: Option<String>, music_id: String },
+	ChimeRing {
+		chime_id: Option<String>,
+		music_id: String,
+	},
 }
 
 /// The normalised `<dayNight>`.
@@ -336,15 +339,13 @@ impl SettingCommand {
 	pub fn family(&self) -> Family {
 		use SettingCommand::*;
 		match self {
-			AudioGeneralVolume(_) | AudioVolume(_) | AudioVisitorVolume(_)
+			AudioGeneralVolume(_)
+			| AudioVolume(_)
+			| AudioVisitorVolume(_)
 			| AudioVisitorLoudspeaker(_) => Family::Audio,
 			DenoiseEnable(_) | DenoiseLevel(_) => Family::Denoise,
-			ImageBright(_)
-			| ImageContrast(_)
-			| ImageSaturation(_)
-			| ImageHue(_)
-			| ImageSharpen(_)
-			| ImageDayNight(_) => Family::Image,
+			ImageBright(_) | ImageContrast(_) | ImageSaturation(_) | ImageHue(_)
+			| ImageSharpen(_) | ImageDayNight(_) => Family::Image,
 			OsdDatetimeEnable(_) | OsdNameEnable(_) | OsdName(_) | OsdWatermark(_) => Family::Osd,
 			MotionEnable(_) | MotionSensitivity(_) => Family::Motion,
 			PirSensitivity(_) | PirInterval(_) => Family::Pir,
@@ -611,7 +612,9 @@ fn text(payload: &str, min: usize, max: usize) -> Option<String> {
 /// A hostname or IP address of an NTP server: no spaces, no URL pointer,
 /// bounded.
 fn host(payload: &str, max: usize) -> Option<String> {
-	if !payload.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b':'))
+	if !payload
+		.bytes()
+		.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b':'))
 	{
 		return None;
 	}
@@ -669,7 +672,10 @@ mod tests {
 	#[test]
 	fn the_motion_sensitivity_is_bounded_at_fifty() {
 		assert!(SettingCommand::parse(Family::Motion, "sensitivity", "50").is_some());
-		assert_eq!(SettingCommand::parse(Family::Motion, "sensitivity", "51"), None);
+		assert_eq!(
+			SettingCommand::parse(Family::Motion, "sensitivity", "51"),
+			None
+		);
 	}
 
 	#[test]
@@ -688,7 +694,10 @@ mod tests {
 				"{no}"
 			);
 		}
-		assert_eq!(SettingCommand::parse(Family::Ntp, "enable", "not-a-switch"), None);
+		assert_eq!(
+			SettingCommand::parse(Family::Ntp, "enable", "not-a-switch"),
+			None
+		);
 	}
 
 	#[test]
@@ -704,8 +713,15 @@ mod tests {
 	fn a_dubious_ntp_server_is_refused() {
 		assert!(SettingCommand::parse(Family::Ntp, "server", "pool.ntp.org").is_some());
 		assert!(SettingCommand::parse(Family::Ntp, "server", "192.168.1.10").is_some());
-		for suspect in ["", " ", "ntp; rm -rf /", "http://x", "a b", "a\nb", "x".repeat(64).as_str()]
-		{
+		for suspect in [
+			"",
+			" ",
+			"ntp; rm -rf /",
+			"http://x",
+			"a b",
+			"a\nb",
+			"x".repeat(64).as_str(),
+		] {
 			assert_eq!(
 				SettingCommand::parse(Family::Ntp, "server", suspect),
 				None,
@@ -718,7 +734,10 @@ mod tests {
 	fn a_parent_name_is_printable_and_bounded() {
 		assert!(SettingCommand::parse(Family::General, "device_name", "Porch").is_some());
 		assert!(SettingCommand::parse(Family::General, "device_name", "Entrée ✨").is_some());
-		assert_eq!(SettingCommand::parse(Family::General, "device_name", ""), None);
+		assert_eq!(
+			SettingCommand::parse(Family::General, "device_name", ""),
+			None
+		);
 		assert_eq!(
 			SettingCommand::parse(Family::General, "device_name", &"n".repeat(32)),
 			None
@@ -765,7 +784,10 @@ mod tests {
 			})
 		);
 		assert_eq!(SettingCommand::parse(Family::Chime, "ring", "two"), None);
-		assert_eq!(SettingCommand::parse(Family::Chime, "ring", "2 seven"), None);
+		assert_eq!(
+			SettingCommand::parse(Family::Chime, "ring", "2 seven"),
+			None
+		);
 	}
 
 	#[test]
@@ -791,7 +813,10 @@ mod tests {
 
 	#[test]
 	fn an_unknown_leaf_of_a_known_family_is_refused() {
-		assert_eq!(SettingCommand::parse(Family::Ntp, "mot_de_passe", "x"), None);
+		assert_eq!(
+			SettingCommand::parse(Family::Ntp, "mot_de_passe", "x"),
+			None
+		);
 	}
 
 	#[test]
@@ -811,7 +836,10 @@ mod tests {
 		assert!(!accepts("general", "is_dst"));
 		assert!(!accepts("nosuchfamily", "volume"));
 		assert!(!accepts("audio", "nosuchleaf"));
-		assert!(!accepts("ai", "enable"), "no enable tag is known for this family");
+		assert!(
+			!accepts("ai", "enable"),
+			"no enable tag is known for this family"
+		);
 	}
 
 	/// The chime volume carries the range **seen** ("0-4 typical"), not a 0-100
@@ -848,7 +876,13 @@ mod writer_tests {
 			.collect();
 		assert_eq!(
 			sans,
-			vec![Family::Battery, Family::Mask, Family::Sleep, Family::Wifi, Family::Ai],
+			vec![
+				Family::Battery,
+				Family::Mask,
+				Family::Sleep,
+				Family::Wifi,
+				Family::Ai
+			],
 			"the read-only families are a documented list; adding a family to Family::ALL \
 			 without deciding its writability must fail here"
 		);
@@ -869,7 +903,11 @@ mod writer_tests {
 			}
 			let texte =
 				reason.unwrap_or_else(|| panic!("{:?} is read-only and owes a reason", family));
-			assert!(texte.len() > 40, "{:?}: reason too terse to act on: {texte}", family);
+			assert!(
+				texte.len() > 40,
+				"{:?}: reason too terse to act on: {texte}",
+				family
+			);
 			// The `\`-continued literals must not have swallowed a space or kept
 			// the indentation of the next line into a visible gap.
 			assert!(

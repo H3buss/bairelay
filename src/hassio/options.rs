@@ -166,11 +166,14 @@ pub fn build_base_config(opts: &HassioOptions, mqtt: &MqttServiceFlags) -> Confi
 			password: Some(c.password.clone()),
 			idle_disconnect: c.idle_disconnect,
 			idle_disconnect_timeout_secs: c.idle_disconnect_timeout_secs,
-			probe_session_secs: c.probe_session_secs.unwrap_or(cam_defaults.probe_session_secs),
+			probe_session_secs: c
+				.probe_session_secs
+				.unwrap_or(cam_defaults.probe_session_secs),
 			motion_wake_hold_secs: c
 				.motion_wake_hold_secs
 				.unwrap_or(cam_defaults.motion_wake_hold_secs),
-			discovery: discovery_from_form(c.discovery.as_deref()).unwrap_or(cam_defaults.discovery),
+			discovery: discovery_from_form(c.discovery.as_deref())
+				.unwrap_or(cam_defaults.discovery),
 			..CameraConfig::default()
 		})
 		.collect();

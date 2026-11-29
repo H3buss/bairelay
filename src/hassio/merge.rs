@@ -467,7 +467,7 @@ mod tests {
 				idle_disconnect: true,
 				..Default::default()
 			}],
-		..Default::default()
+			..Default::default()
 		};
 		let mqtt = MqttServiceFlags {
 			host: Some("core-mosquitto".into()),
@@ -612,7 +612,10 @@ mod tests {
 			..Default::default()
 		};
 		let cfg = build_base_config(&opts, &MqttServiceFlags::default());
-		let ws = cfg.wake_server.as_ref().expect("the group reaches the config");
+		let ws = cfg
+			.wake_server
+			.as_ref()
+			.expect("the group reaches the config");
 		assert!(ws.enable);
 		assert_eq!(ws.heartbeat_ms, 60000);
 		assert_eq!(ws.stale_after_ms, 150000);
@@ -697,8 +700,7 @@ mod tests {
 		assert_eq!(ws.heartbeat_ms, 60000, "the form's other key survives it");
 		assert!(ws.enable, "and so does the switch the form asked for");
 		assert_eq!(
-			merged.cameras[0].probe_session_secs,
-			20,
+			merged.cameras[0].probe_session_secs, 20,
 			"per-camera rhythms merge the same way"
 		);
 	}

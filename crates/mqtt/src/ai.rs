@@ -47,7 +47,6 @@ impl AiObject {
 		}
 	}
 
-
 	/// Material Design icon of the entity.
 	pub fn icon(self) -> &'static str {
 		match self {

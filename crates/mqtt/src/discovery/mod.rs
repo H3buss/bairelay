@@ -25,13 +25,13 @@ use crate::ai::AiObject;
 use crate::topics;
 use serde::{Deserialize, Serialize, Serializer};
 
-mod settings;
 pub mod publisher;
+mod settings;
 
 pub use publisher::{CameraEnableFlags, DiscoveryPublisher};
 pub use settings::{
-	DiscoveryNumber, DiscoveryStateSensor, DiscoveryText, EntityKind, EntitySpec, SPECS, WEEKDAYS,
-	build_feature_entities,
+	build_feature_entities, DiscoveryNumber, DiscoveryStateSensor, DiscoveryText, EntityKind,
+	EntitySpec, SPECS, WEEKDAYS,
 };
 
 // ── Feature enum ──────────────────────────────────────────────────────
@@ -260,7 +260,6 @@ pub struct DiscoveryAvailability {
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub payload_not_available: Option<String>,
 }
-
 
 /// Encoding hint for the HA `camera` entity's preview topic. Only
 /// `Base64` is emitted today (preview JPEGs are base64-encoded by
@@ -499,7 +498,6 @@ fn presence_block(ctx: &DiscoveryContext) -> DiscoveryAvailability {
 fn availability_blocks(ctx: &DiscoveryContext) -> Vec<DiscoveryAvailability> {
 	vec![availability_block(ctx), presence_block(ctx)]
 }
-
 
 fn device_block(ctx: &DiscoveryContext, friendly: &str) -> DiscoveryDevice {
 	let mut connections = Vec::new();
@@ -881,7 +879,12 @@ pub fn build_pt_buttons(ctx: &DiscoveryContext) -> Vec<(String, Vec<u8>)> {
 	}
 	let friendly = title_case(ctx.camera_name);
 	let mut out = Vec::with_capacity(4);
-	for (dir, word) in [("left", "Left"), ("right", "Right"), ("up", "Up"), ("down", "Down")] {
+	for (dir, word) in [
+		("left", "Left"),
+		("right", "Right"),
+		("up", "Up"),
+		("down", "Down"),
+	] {
 		let unique_id = unique(ctx.topic_prefix, ctx.camera_name, &format!("pan_{dir}"));
 		let payload = DiscoveryButton {
 			name: format!("PTZ {word}"),
@@ -1035,7 +1038,7 @@ mod tests {
 			}
 			assert!(
 				Feature::ALL.contains(&f),
-"a spec carries the feature {f:?}, which is missing from Feature::ALL"
+				"a spec carries the feature {f:?}, which is missing from Feature::ALL"
 			);
 		}
 		let families: Vec<Feature> = settings::SPECS
@@ -1087,7 +1090,7 @@ mod tests {
 					"payload_not_available": "unreachable"
 				}
 			]),
-"two blocks: the bridge, then the camera presence"
+			"two blocks: the bridge, then the camera presence"
 		);
 	}
 
@@ -1386,19 +1389,17 @@ mod tests {
 		let m = parse(&motion);
 		assert_eq!(v["availability"], m["availability"]);
 		assert_eq!(
-			v["availability"]
-				.as_array()
-				.map(|blocs| {
-					blocs
-						.iter()
-						.map(|bloc| bloc["topic"].as_str().unwrap_or_default().to_string())
-						.collect::<Vec<_>>()
-				}),
+			v["availability"].as_array().map(|blocs| {
+				blocs
+					.iter()
+					.map(|bloc| bloc["topic"].as_str().unwrap_or_default().to_string())
+					.collect::<Vec<_>>()
+			}),
 			Some(vec![
 				"bairelay/status".to_string(),
 				"bairelay/frontdoor/presence".to_string()
 			]),
-"a readable entity carries both blocks, in this order"
+			"a readable entity carries both blocks, in this order"
 		);
 		assert_eq!(v["device"], m["device"]);
 	}
@@ -1472,7 +1473,7 @@ mod tests {
 		assert_eq!(v["icon"], "mdi:doorbell");
 		let blocs = v["availability"]
 			.as_array()
-.expect("availability is a list of two blocks");
+			.expect("availability is a list of two blocks");
 		assert_eq!(blocs.len(), 2, "{blocs:?}");
 		assert_eq!(blocs[0]["topic"], "bairelay/status");
 		assert_eq!(blocs[1]["topic"], "bairelay/frontdoor/presence");
@@ -1610,14 +1611,14 @@ mod tests {
 			("switch voyant", build_led(&ctx)),
 			("select infrarouge", build_ir(&ctx)),
 			("switch pir", build_pir(&ctx)),
-("select preset", build_ptz_presets(&ctx)),
-("button reboot", build_reboot(&ctx)),
-("button siren", build_siren(&ctx)),
+			("select preset", build_ptz_presets(&ctx)),
+			("button reboot", build_reboot(&ctx)),
+			("button siren", build_siren(&ctx)),
 			("sensor battery", build_battery(&ctx)),
 			("event appui", build_doorbell(&ctx)),
 		] {
 			let (topic, payload) =
-construit.unwrap_or_else(|| panic!("{nom} should be emitted with these caps"));
+				construit.unwrap_or_else(|| panic!("{nom} should be emitted with these caps"));
 			assert!(!topic.is_empty(), "{nom}: the topic is empty");
 			emitted.push((nom.to_string(), payload));
 		}
@@ -1630,21 +1631,23 @@ construit.unwrap_or_else(|| panic!("{nom} should be emitted with these caps"));
 			let v = parse(&payload);
 			let blocs = v["availability"]
 				.as_array()
-.unwrap_or_else(|| panic!("{nom}: availability should be a list"));
+				.unwrap_or_else(|| panic!("{nom}: availability should be a list"));
 			assert_eq!(blocs.len(), 2, "{nom} : {blocs:?}");
-			assert_eq!(blocs[0]["topic"], "bairelay/status", "{nom}: the bridge block");
+			assert_eq!(
+				blocs[0]["topic"], "bairelay/status",
+				"{nom}: the bridge block"
+			);
 			assert_eq!(blocs[0]["payload_available"], "online", "{nom}");
 			assert_eq!(blocs[0]["payload_not_available"], "offline", "{nom}");
 			assert_eq!(
-				blocs[1]["topic"],
-				"bairelay/frontdoor/presence",
-"{nom}: presence block"
+				blocs[1]["topic"], "bairelay/frontdoor/presence",
+				"{nom}: presence block"
 			);
 			assert_eq!(blocs[1]["payload_available"], "reachable", "{nom}");
 			assert_eq!(blocs[1]["payload_not_available"], "unreachable", "{nom}");
 			seen += 1;
 		}
 		// PTZ buttons (4) + AI sensors (5) + the twelve entities named above.
-assert_eq!(seen, 21, "the entity set under test changed size");
+		assert_eq!(seen, 21, "the entity set under test changed size");
 	}
 }

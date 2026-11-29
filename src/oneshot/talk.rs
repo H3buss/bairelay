@@ -107,10 +107,7 @@ impl Negotiation {
 	/// A fresh encoder for this geometry. Call [`AdpcmEncoder::reset`] between
 	/// talk sessions, not a new encoder, so the allocation is reused.
 	pub fn encoder(&self) -> AdpcmEncoder {
-		AdpcmEncoder::with_convention(
-			usize::from(self.length_per_encoder) / 2,
-			self.convention,
-		)
+		AdpcmEncoder::with_convention(usize::from(self.length_per_encoder) / 2, self.convention)
 	}
 }
 
@@ -166,7 +163,12 @@ pub async fn negotiate(cam: &BcCamera, channel_id: u8) -> Result<Negotiation> {
 			c.audio_type.eq_ignore_ascii_case("adpcm")
 				&& u32::from(c.sample_rate) == TALK_SAMPLE_RATE
 		})
-		.or_else(|| configs.iter().copied().find(|c| c.audio_type.eq_ignore_ascii_case("adpcm")))
+		.or_else(|| {
+			configs
+				.iter()
+				.copied()
+				.find(|c| c.audio_type.eq_ignore_ascii_case("adpcm"))
+		})
 		.ok_or_else(|| {
 			anyhow!(
 				"camera listed no adpcm <audioConfig> (found: {}) — no audio was sent",
@@ -225,8 +227,8 @@ pub async fn negotiate(cam: &BcCamera, channel_id: u8) -> Result<Negotiation> {
 		// block, which is exactly what the core's own `(len - 4) * 2 + 1`
 		// arithmetic in `talk()` counts.
 		block_samples: usize::from(chosen.length_per_encoder) + 1,
-		block_millis: (f64::from(chosen.length_per_encoder) * 1000.0
-			/ f64::from(TALK_SAMPLE_RATE)) as u32,
+		block_millis: (f64::from(chosen.length_per_encoder) * 1000.0 / f64::from(TALK_SAMPLE_RATE))
+			as u32,
 		audio_type: chosen.audio_type.clone(),
 		sample_rate: chosen.sample_rate,
 		sample_precision: chosen.sample_precision,
@@ -425,7 +427,10 @@ mod tests {
 	fn absurd_block_size_is_refused() {
 		let err = block_geometry(2).expect_err("must refuse");
 		assert!(format!("{err}").contains("lengthPerEncoder 2"));
-		assert!(block_geometry(1023).is_err(), "an odd size cannot pack nibbles");
+		assert!(
+			block_geometry(1023).is_err(),
+			"an odd size cannot pack nibbles"
+		);
 		assert_eq!(block_geometry(1024).unwrap(), 516);
 	}
 

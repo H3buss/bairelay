@@ -260,7 +260,10 @@ fn save(path: &Path, camera: &str, families: &[Family]) -> io::Result<()> {
 	// directory (an add-on restarting while a command-line tool is run next to it)
 	// must not write into the same temporary file.
 	let temporaire = path.with_file_name(format!("{nom}.{}.tmp", std::process::id()));
-	std::fs::write(&temporaire, serde_json::to_string_pretty(&state).unwrap_or_default())?;
+	std::fs::write(
+		&temporaire,
+		serde_json::to_string_pretty(&state).unwrap_or_default(),
+	)?;
 	if path.exists() {
 		std::fs::remove_file(path)?;
 	}
@@ -346,10 +349,16 @@ mod tests {
 		let _ = std::fs::remove_file(&path);
 
 		// What the bridge learned: image and audio are writable.
-		save(&path, "Doorbell", &[Family::Image, Family::Audio, Family::Image])
-			.expect("writing the state");
+		save(
+			&path,
+			"Doorbell",
+			&[Family::Image, Family::Audio, Family::Image],
+		)
+		.expect("writing the state");
 		assert!(
-			!path.with_file_name(format!("{}.tmp", std::process::id())).exists(),
+			!path
+				.with_file_name(format!("{}.tmp", std::process::id()))
+				.exists(),
 			"the temporary file must have been renamed, not left behind"
 		);
 
@@ -359,7 +368,10 @@ mod tests {
 			vec![Family::Audio, Family::Image],
 			"the order comes from the file, duplicates were dropped"
 		);
-		assert!(load_saved(&path, "Other camera").is_empty(), "another camera sees nothing");
+		assert!(
+			load_saved(&path, "Other camera").is_empty(),
+			"another camera sees nothing"
+		);
 
 		let _ = std::fs::remove_file(&path);
 	}
@@ -368,7 +380,10 @@ mod tests {
 	fn a_corrupt_file_blocks_nothing_and_is_repaired() {
 		let path = a_path_setting_test("corrupt");
 		std::fs::write(&path, "{ this is not json").expect("fixture");
-		assert!(load_saved(&path, "Doorbell").is_empty(), "corrupt = we do not know yet");
+		assert!(
+			load_saved(&path, "Doorbell").is_empty(),
+			"corrupt = we do not know yet"
+		);
 
 		// And the first write that follows takes the file back in hand.
 		save(&path, "Doorbell", &[Family::Pir]).expect("rewriting");
@@ -398,7 +413,10 @@ mod tests {
 		let path = a_path_setting_test("version");
 		std::fs::write(&path, r#"{"version":99,"cameras":{"Doorbell":["audio"]}}"#)
 			.expect("fixture");
-		assert!(load_saved(&path, "Doorbell").is_empty(), "an unknown format is not guessed");
+		assert!(
+			load_saved(&path, "Doorbell").is_empty(),
+			"an unknown format is not guessed"
+		);
 		let _ = std::fs::remove_file(&path);
 	}
 
@@ -448,8 +466,11 @@ mod tests {
 		let dir = a_directory_for_legacy_test("present");
 		let current = dir.join(FAMILIES_READ_FILE);
 		let legacy = dir.join(LEGACY_FAMILIES_READ_FILE);
-		std::fs::write(&legacy, r#"{"version":1,"cameras":{"Doorbell":["audio","chime"]}}"#)
-			.expect("fixture");
+		std::fs::write(
+			&legacy,
+			r#"{"version":1,"cameras":{"Doorbell":["audio","chime"]}}"#,
+		)
+		.expect("fixture");
 		assert_eq!(
 			load_saved_with_legacy(&current, "Doorbell"),
 			vec![Family::Audio, Family::Chime],
@@ -469,7 +490,8 @@ mod tests {
 		let dir = a_directory_for_legacy_test("shadowed");
 		let current = dir.join(FAMILIES_READ_FILE);
 		let legacy = dir.join(LEGACY_FAMILIES_READ_FILE);
-		std::fs::write(&legacy, r#"{"version":1,"cameras":{"Doorbell":["audio"]}}"#).expect("fixture");
+		std::fs::write(&legacy, r#"{"version":1,"cameras":{"Doorbell":["audio"]}}"#)
+			.expect("fixture");
 		std::fs::write(&current, r#"{"version":1,"cameras":{}}"#).expect("fixture");
 		assert!(
 			load_saved_with_legacy(&current, "Doorbell").is_empty(),
@@ -485,15 +507,22 @@ mod tests {
 		let dir = a_directory_for_legacy_test("rewritten");
 		let current = dir.join(FAMILIES_READ_FILE);
 		let legacy = dir.join(LEGACY_FAMILIES_READ_FILE);
-		std::fs::write(&legacy, r#"{"version":1,"cameras":{"Doorbell":["osd"]}}"#).expect("fixture");
-		assert_eq!(load_saved_with_legacy(&current, "Doorbell"), vec![Family::Osd]);
+		std::fs::write(&legacy, r#"{"version":1,"cameras":{"Doorbell":["osd"]}}"#)
+			.expect("fixture");
+		assert_eq!(
+			load_saved_with_legacy(&current, "Doorbell"),
+			vec![Family::Osd]
+		);
 		save(&current, "Doorbell", &[Family::Osd]).expect("rewrite");
 		assert_eq!(
 			load_saved_with_legacy(&current, "Doorbell"),
 			vec![Family::Osd],
 			"recovered, and now from the name this binary writes"
 		);
-		assert!(legacy.exists(), "the old file is never deleted by this module");
+		assert!(
+			legacy.exists(),
+			"the old file is never deleted by this module"
+		);
 		let _ = std::fs::remove_dir_all(&dir);
 	}
 

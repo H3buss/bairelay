@@ -145,9 +145,7 @@ pub struct DeclaredUids {
 impl DeclaredUids {
 	pub fn is_declared(&self, uid: &str) -> bool {
 		self.uids.iter().any(|declared| {
-			declared == uid
-				|| uid.starts_with(declared.as_str())
-				|| declared.starts_with(uid)
+			declared == uid || uid.starts_with(declared.as_str()) || declared.starts_with(uid)
 		})
 	}
 }
@@ -403,7 +401,10 @@ mod tests {
 		// The firmware is not obliged to obey, so this combination is a camera
 		// that keeps working today. It is a warning at startup, never a refusal.
 		assert!(advice_outlives_the_window(90000, 80000));
-		assert!(advice_outlives_the_window(80000, 80000), "equal: one beat exactly");
+		assert!(
+			advice_outlives_the_window(80000, 80000),
+			"equal: one beat exactly"
+		);
 		assert!(!advice_outlives_the_window(20000, 80000));
 		let block = WakeServerConfig {
 			hb_advice_ms: Some(90000),
@@ -441,7 +442,10 @@ mod tests {
 			"the sentence has to say what did not happen: {reason}"
 		);
 		assert!(
-			!reason.contains("address was invented").then(|| reason).is_none(),
+			!reason
+				.contains("address was invented")
+				.then(|| reason)
+				.is_none(),
 			"the sentence must say no address was made up: {reason}"
 		);
 		assert_eq!(
@@ -464,8 +468,14 @@ mod tests {
 		let rt = RuntimeConfig::from_block(&block, loopback())
 			.expect("a valid block")
 			.with_declared_uids(vec!["9527000SYNTHLONG0001".to_string()]);
-		assert!(rt.declared.is_declared("9527000SYNTHLONG"), "short form of a long declaration");
-		assert!(rt.declared.is_declared("9527000SYNTHLONG0001"), "the declared form itself");
+		assert!(
+			rt.declared.is_declared("9527000SYNTHLONG"),
+			"short form of a long declaration"
+		);
+		assert!(
+			rt.declared.is_declared("9527000SYNTHLONG0001"),
+			"the declared form itself"
+		);
 		assert!(
 			rt.declared.is_declared("9527000SYNTHLONG0001EXTRA"),
 			"a declaration asked back with a firmware suffix appended"
@@ -479,7 +489,6 @@ mod tests {
 			"the short form gets the written explanation, not the generic sentence"
 		);
 	}
-
 
 	#[test]
 	fn the_declared_list_is_trimmed_but_otherwise_taken_literally() {

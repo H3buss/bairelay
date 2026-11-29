@@ -194,8 +194,11 @@ async fn async_main() -> Result<()> {
 	// bridge declares, so the list is collected here — after the scan above, so that
 	// a camera the scan adopted is one this bridge will explain a wake for rather than
 	// refuse as unknown — and before `config` is moved into the orchestrator.
-	let declared_uids: Vec<String> =
-		config.cameras.iter().filter_map(|c| c.uid.clone()).collect();
+	let declared_uids: Vec<String> = config
+		.cameras
+		.iter()
+		.filter_map(|c| c.uid.clone())
+		.collect();
 
 	// Capture the MQTT topic prefix (default "bairelay") — must be read
 	// before `config` is consumed by the orchestrator below. The

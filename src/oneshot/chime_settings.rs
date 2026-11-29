@@ -130,10 +130,9 @@ impl Edit {
 		}
 		if let Some(v) = self.led {
 			if v > 1 {
-				return Err(UsageError::new(format!(
-					"--led is a switch: pass 0 or 1, got {v}"
-				))
-				.into());
+				return Err(
+					UsageError::new(format!("--led is a switch: pass 0 or 1, got {v}")).into(),
+				);
 			}
 		}
 		Ok(())
@@ -202,10 +201,7 @@ pub async fn run(cam: &BcCamera, edit: Edit) -> Result<Outcome> {
 					let Some(from) = entry.music_id.clone() else {
 						continue;
 					};
-					let name = entry
-						.type_
-						.clone()
-						.unwrap_or_else(|| "(no type)".into());
+					let name = entry.type_.clone().unwrap_or_else(|| "(no type)".into());
 					asked.push((
 						Asked::Melody(name.clone()),
 						format!("musicId({name})"),
@@ -249,9 +245,9 @@ pub async fn run(cam: &BcCamera, edit: Edit) -> Result<Outcome> {
 			patched
 		}
 	} else {
-		cam.set_ding_dong_cfg(&patched)
-			.await
-			.context("carillon write (cmds 485/483/610/487): the camera refused or never answered")?
+		cam.set_ding_dong_cfg(&patched).await.context(
+			"carillon write (cmds 485/483/610/487): the camera refused or never answered",
+		)?
 	};
 
 	let changes = asked
@@ -265,33 +261,34 @@ pub async fn run(cam: &BcCamera, edit: Edit) -> Result<Outcome> {
 		.collect::<Vec<_>>();
 
 	// The live test last: if a write happened, the ring reflects it.
-	let ring = if edit.ring {
-		let chime_id = after.chime_id.as_deref().ok_or_else(|| {
-			UsageError::new(
-				"the 484 list printed no addressable chime id, so --ring has no chime to ring",
-			)
-		})?;
-		let music_id = edit.melody.unwrap_or(0).to_string();
-		cam.ring_ding_dong(chime_id, &music_id).await.map_err(|e| {
-			let e = anyhow::Error::from(e);
-			if changes.is_empty() {
-				e.context("carillon ring (cmd 485 ringWithMusic): the camera refused or never answered")
-			} else {
-				// The settings are already stored; don't let the noisy test
-				// failure imply they weren't.
-				e.context(
-					"the chime settings were written; the ring test (cmd 485 ringWithMusic) \
-					 failed — re-run chime-settings to read them back",
+	let ring =
+		if edit.ring {
+			let chime_id = after.chime_id.as_deref().ok_or_else(|| {
+				UsageError::new(
+					"the 484 list printed no addressable chime id, so --ring has no chime to ring",
 				)
-			}
-		})?;
-		Some(ChimeRingInfo {
-			chime_id: chime_id.to_string(),
-			music_id,
-		})
-	} else {
-		None
-	};
+			})?;
+			let music_id = edit.melody.unwrap_or(0).to_string();
+			cam.ring_ding_dong(chime_id, &music_id).await.map_err(|e| {
+				let e = anyhow::Error::from(e);
+				if changes.is_empty() {
+					e.context("carillon ring (cmd 485 ringWithMusic): the camera refused or never answered")
+				} else {
+					// The settings are already stored; don't let the noisy test
+					// failure imply they weren't.
+					e.context(
+						"the chime settings were written; the ring test (cmd 485 ringWithMusic) \
+					 failed — re-run chime-settings to read them back",
+					)
+				}
+			})?;
+			Some(ChimeRingInfo {
+				chime_id: chime_id.to_string(),
+				music_id,
+			})
+		} else {
+			None
+		};
 
 	Ok(Outcome::ChimeSettings {
 		changed: !changes.is_empty(),

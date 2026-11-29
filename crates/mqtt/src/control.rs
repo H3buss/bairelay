@@ -163,19 +163,19 @@ impl ControlCommand {
 			ControlCommand::Zoom { .. } => format!("{prefix}/{cam}/control/zoom"),
 			ControlCommand::Siren { .. } => format!("{prefix}/{cam}/control/siren"),
 			ControlCommand::Wakeup { .. } => format!("{prefix}/{cam}/control/wakeup"),
-			ControlCommand::Setting { setting, .. } => topics::control_setting(
-				prefix,
-				cam,
-				setting.family().slug(),
-				setting.leaf(),
-			),
+			ControlCommand::Setting { setting, .. } => {
+				topics::control_setting(prefix, cam, setting.family().slug(), setting.leaf())
+			}
 			ControlCommand::RejectedSetting { family, leaf, .. } => {
 				topics::control_setting(prefix, cam, family.slug(), leaf)
 			}
 			ControlCommand::QueryBattery { .. } => format!("{prefix}/{cam}/query/battery"),
-			ControlCommand::QuerySettings { family: None, .. } => topics::query_settings(prefix, cam),
+			ControlCommand::QuerySettings { family: None, .. } => {
+				topics::query_settings(prefix, cam)
+			}
 			ControlCommand::QuerySettings {
-				family: Some(family), ..
+				family: Some(family),
+				..
 			} => topics::query_settings_family(prefix, cam, family.slug()),
 			ControlCommand::QueryPreview { .. } => format!("{prefix}/{cam}/query/preview"),
 			ControlCommand::QueryPir { .. } => format!("{prefix}/{cam}/query/pir"),
@@ -231,8 +231,8 @@ pub fn parse_control_message(prefix: &str, topic: &str, payload: &[u8]) -> Optio
 
 	// Validate camera name: must be non-empty and contain only ASCII
 	// alphanumerics + `_` + `-`. `char::is_alphanumeric` is the
-// The non-ASCII examples are deliberate: this sentence is about Unicode
-// categories, so the examples have to contain characters that are not ASCII.
+	// The non-ASCII examples are deliberate: this sentence is about Unicode
+	// categories, so the examples have to contain characters that are not ASCII.
 	// **Unicode** Alphabetic + Numeric category (e.g. "café", "中文" all
 	// pass) — the doc claims ASCII-only and downstream code (HA
 	// discovery's title_case at discovery/mod.rs:269-272) assumes

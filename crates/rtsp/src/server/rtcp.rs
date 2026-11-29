@@ -281,7 +281,10 @@ impl RtcpClass {
 	/// The version field is not checked here on purpose: a buffer failing it is
 	/// exactly the traffic this trace exists to make visible.
 	pub fn first_of(buf: &[u8]) -> Option<Self> {
-		(buf.len() >= 2).then(|| Self { fmt: buf[0] & 0x1f, pt: buf[1] })
+		(buf.len() >= 2).then(|| Self {
+			fmt: buf[0] & 0x1f,
+			pt: buf[1],
+		})
 	}
 
 	/// `200(SR)`, `206(PLI)` — or, for an octet this module does not know,
@@ -336,9 +339,7 @@ pub fn describe_first_rtcp_packet(
 		Some(class) => class.label(),
 		None => "none".to_string(),
 	};
-	format!(
-		"stage=first transport={transport} pt={class_label} len={len} rtcp_total={total}"
-	)
+	format!("stage=first transport={transport} pt={class_label} len={len} rtcp_total={total}")
 }
 
 /// Per-session RTCP arrival counter behind that line.
@@ -365,7 +366,10 @@ impl InboundRtcpTrace {
 	/// logging it keeps the once-only rule testable without a subscriber, and
 	/// leaves the level and the prefix with the caller.
 	pub fn note(&self, transport: &str, packet: &[u8]) -> Option<String> {
-		let arrived = self.arrived.fetch_add(1, Ordering::Relaxed).saturating_add(1);
+		let arrived = self
+			.arrived
+			.fetch_add(1, Ordering::Relaxed)
+			.saturating_add(1);
 		if arrived != 1 {
 			return None;
 		}
@@ -478,7 +482,9 @@ mod tests {
 		// RTPFB (205) FMT 1 = Generic NACK: a retransmission ask we cannot
 		// serve (no send buffer), and not a key frame request. PSFB FMT 2 =
 		// SLI: slice loss. Both must be stepped over.
-		let nack = vec![0x81, PT_RTPFB, 0x00, 0x03, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0];
+		let nack = vec![
+			0x81, PT_RTPFB, 0x00, 0x03, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0,
+		];
 		assert_eq!(nack.len(), 16);
 		assert_eq!(find_keyframe_request(&nack), None);
 		let sli = vec![0x82, PT_PSFB, 0x00, 0x02, 0, 0, 0, 1, 0, 0, 0, 2];
@@ -506,12 +512,14 @@ mod tests {
 		assert_eq!(find_keyframe_request(&[]), None);
 		assert_eq!(find_keyframe_request(&[0x81, PT_PSFB]), None);
 		// Length claims 64 words; only 8 octets are there.
-		assert_eq!(find_keyframe_request(&[0x81, PT_PSFB, 0x00, 0x40, 0, 0, 0, 1]), None);
+		assert_eq!(
+			find_keyframe_request(&[0x81, PT_PSFB, 0x00, 0x40, 0, 0, 0, 1]),
+			None
+		);
 		let mut wrong_version = pli_packet(1, 2);
 		wrong_version[0] &= 0x3f;
 		assert_eq!(find_keyframe_request(&wrong_version), None, "V must be 2");
 	}
-
 
 	// ============ Inbound RTCP: the once-per-session arrival line ============
 
@@ -527,14 +535,13 @@ mod tests {
 		// be named, not merely counted: `pt=201` alone makes a reader look things up.
 		let sr = sr_bytes();
 		let line = describe_first_rtcp_packet("udp", RtcpClass::first_of(&sr), sr.len(), 1);
-		assert_eq!(line, "stage=first transport=udp pt=200(SR) len=28 rtcp_total=1");
-		let rr = rr_packet(1, 2);
-		let line = describe_first_rtcp_packet(
-			"tcp-interleaved",
-			RtcpClass::first_of(&rr),
-			rr.len(),
-			1,
+		assert_eq!(
+			line,
+			"stage=first transport=udp pt=200(SR) len=28 rtcp_total=1"
 		);
+		let rr = rr_packet(1, 2);
+		let line =
+			describe_first_rtcp_packet("tcp-interleaved", RtcpClass::first_of(&rr), rr.len(), 1);
 		assert_eq!(
 			line,
 			"stage=first transport=tcp-interleaved pt=201(RR) len=32 rtcp_total=1"
@@ -558,7 +565,9 @@ mod tests {
 
 	#[test]
 	fn nack_is_named_while_other_rtpfb_falls_back_to_the_class() {
-		let nack = [0x81, PT_RTPFB, 0x00, 0x03, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0];
+		let nack = [
+			0x81, PT_RTPFB, 0x00, 0x03, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0,
+		];
 		assert_eq!(
 			RtcpClass::first_of(&nack).expect("16 octets").label(),
 			"205(NACK)"

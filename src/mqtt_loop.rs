@@ -251,7 +251,10 @@ pub async fn handle_connack(
 	// `offline`. Pure MQTT traffic: no command to the device, which a battery chime
 	// requires.
 	if let Err(e) = mqtt
-		.publish_retained(&bairelay_mqtt::topics::bridge_status(topic_prefix), b"online")
+		.publish_retained(
+			&bairelay_mqtt::topics::bridge_status(topic_prefix),
+			b"online",
+		)
 		.await
 	{
 		tracing::warn!(error = %e, "Le pont n'a pas pu publish_now sa disponibilite");

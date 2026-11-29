@@ -579,7 +579,12 @@ async fn video_dispatch_loop(
 		// a decodable base at all. Once per session, at debug.
 		if !first_live_logged {
 			first_live_logged = true;
-			if let Frame::Video { pts_90khz, keyframe, .. } = frame {
+			if let Frame::Video {
+				pts_90khz,
+				keyframe,
+				..
+			} = frame
+			{
 				let (burst_label, delta_label) = match startup_burst_pts {
 					Some(b) => (
 						b.to_string(),
@@ -665,10 +670,7 @@ fn shrink_for_sample(frame: &Frame) -> Option<Frame> {
 			access_unit_end,
 		} => Some(Frame::Video {
 			codec: *codec,
-			nals: nals
-				.iter()
-				.map(|n| n.slice(..n.len().min(1)))
-				.collect(),
+			nals: nals.iter().map(|n| n.slice(..n.len().min(1))).collect(),
 			pts_90khz: *pts_90khz,
 			keyframe: *keyframe,
 			access_unit_end: *access_unit_end,
@@ -749,7 +751,13 @@ pub(crate) fn summarize_video_startup(frames: &[Frame]) -> String {
 	let mut saw_vps = false;
 
 	for frame in frames {
-		let Frame::Video { nals, pts_90khz, keyframe, .. } = frame else {
+		let Frame::Video {
+			nals,
+			pts_90khz,
+			keyframe,
+			..
+		} = frame
+		else {
 			continue;
 		};
 		units += 1;
@@ -936,8 +944,8 @@ mod tests {
 
 	use crate::codec::VideoCodec;
 	use crate::provider::{AudioPayload, Frame};
-	use crate::server::session_task::summarize_video_startup;
 	use crate::server::registry::KEYFRAME_REPLAY_MIN_INTERVAL;
+	use crate::server::session_task::summarize_video_startup;
 	use crate::server::transport::{counting_transport_for_tests, noop_transport_for_tests};
 	use bytes::Bytes;
 	use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -1040,7 +1048,11 @@ mod tests {
 		// transport.
 		let (handle, last_frame, gate, sent, _frames, cancel) = spawn_video_loop_with_counter();
 		settle().await;
-		assert_eq!(sent.load(Ordering::SeqCst), 0, "no replay before the client asks");
+		assert_eq!(
+			sent.load(Ordering::SeqCst),
+			0,
+			"no replay before the client asks"
+		);
 
 		last_frame.replace_video(small_idr_burst());
 		assert!(
@@ -1108,13 +1120,21 @@ mod tests {
 		compound.extend_from_slice(&rr_packet(7, 0xfeed_face));
 		assert!(!gate.handle_inbound_rtcp(&compound, "sess-pli", "udp"));
 		settle().await;
-		assert_eq!(sent.load(Ordering::SeqCst), 0, "reports must not replay anything");
+		assert_eq!(
+			sent.load(Ordering::SeqCst),
+			0,
+			"reports must not replay anything"
+		);
 		assert_eq!(gate.accepted(), 0);
 
 		// The session is still healthy: a real request afterwards works.
 		assert!(gate.handle_inbound_rtcp(&pli_packet(7, 0xfeed_face), "sess-pli", "udp"));
 		settle().await;
-		assert_eq!(sent.load(Ordering::SeqCst), 1, "the loop survived the reports");
+		assert_eq!(
+			sent.load(Ordering::SeqCst),
+			1,
+			"the loop survived the reports"
+		);
 
 		stop(handle, cancel).await;
 	}
@@ -1128,7 +1148,11 @@ mod tests {
 		settle().await;
 		assert!(gate.handle_inbound_rtcp(&pli_packet(7, 1), "sess-pli", "tcp-interleaved"));
 		settle().await;
-		assert_eq!(sent.load(Ordering::SeqCst), 0, "an empty cache must write nothing");
+		assert_eq!(
+			sent.load(Ordering::SeqCst),
+			0,
+			"an empty cache must write nothing"
+		);
 		assert!(!handle.is_finished(), "a PLI must not tear the loop down");
 
 		frames_tx.send(video_frame(true, 90_000)).unwrap();
@@ -1167,11 +1191,19 @@ mod tests {
 			Arc::from("sess-guard"),
 		));
 		settle().await;
-		assert_eq!(sent.load(Ordering::SeqCst), 1, "startup replay emitted the base");
+		assert_eq!(
+			sent.load(Ordering::SeqCst),
+			1,
+			"startup replay emitted the base"
+		);
 
 		assert!(gate.handle_inbound_rtcp(&pli_packet(7, 1), "sess-guard", "udp"));
 		settle().await;
-		assert_eq!(sent.load(Ordering::SeqCst), 2, "PLI replay emitted a second base");
+		assert_eq!(
+			sent.load(Ordering::SeqCst),
+			2,
+			"PLI replay emitted a second base"
+		);
 
 		// Live P-frame: still suppressed, because the PLI replay did not
 		// touch the guard.
@@ -1186,7 +1218,11 @@ mod tests {
 		// Live IDR: the guard lifts as it always did.
 		frames_tx.send(video_frame(true, 180_000)).unwrap();
 		settle().await;
-		assert_eq!(sent.load(Ordering::SeqCst), 3, "a live IDR resumes the stream");
+		assert_eq!(
+			sent.load(Ordering::SeqCst),
+			3,
+			"a live IDR resumes the stream"
+		);
 
 		stop(handle, cancel).await;
 	}
@@ -1210,8 +1246,8 @@ mod tests {
 			codec: VideoCodec::H264,
 			nals: vec![
 				Bytes::from_static(&[0x67, 0x42, 0x00, 0x1f]), // SPS
-				Bytes::from_static(&[0x68, 0xce, 0x01]), // PPS
-				Bytes::from_static(&[0x65, 0xaa, 0xbb]), // IDR slice
+				Bytes::from_static(&[0x68, 0xce, 0x01]),       // PPS
+				Bytes::from_static(&[0x65, 0xaa, 0xbb]),       // IDR slice
 			],
 			pts_90khz: pts,
 			keyframe: true,
@@ -1223,13 +1259,27 @@ mod tests {
 	fn startup_summary_reports_parameter_sets_absent_when_stripped() {
 		// The bug's fingerprint: a session fed only slices, no SPS, no PPS.
 		// The line must say so out loud, in words an operator can read.
-		let frames: Vec<Frame> = (0..12).map(|i| stripped_p_frame(960_000 + i * 3_000)).collect();
+		let frames: Vec<Frame> = (0..12)
+			.map(|i| stripped_p_frame(960_000 + i * 3_000))
+			.collect();
 		let line = summarize_video_startup(&frames);
-		assert!(line.contains("sps=absent"), "must say SPS absent, got: {line}");
-		assert!(line.contains("pps=absent"), "must say PPS absent, got: {line}");
-		assert!(line.contains("units=12"), "must count the units, got: {line}");
+		assert!(
+			line.contains("sps=absent"),
+			"must say SPS absent, got: {line}"
+		);
+		assert!(
+			line.contains("pps=absent"),
+			"must say PPS absent, got: {line}"
+		);
+		assert!(
+			line.contains("units=12"),
+			"must count the units, got: {line}"
+		);
 		assert!(line.contains("keyframes=0"), "no IDR here, got: {line}");
-		assert!(line.contains("NON_IDR"), "must name the slice type, got: {line}");
+		assert!(
+			line.contains("NON_IDR"),
+			"must name the slice type, got: {line}"
+		);
 		assert!(!line.contains("SPS"), "must not claim an SPS, got: {line}");
 		assert!(
 			line.contains("pts_90khz=[960000..993000]"),
@@ -1242,11 +1292,20 @@ mod tests {
 		let mut frames = vec![full_idr_frame(1000)];
 		frames.extend((1..12).map(|i| stripped_p_frame(1000 + i * 3_000)));
 		let line = summarize_video_startup(&frames);
-		assert!(line.contains("sps=present"), "must say SPS present, got: {line}");
-		assert!(line.contains("pps=present"), "must say PPS present, got: {line}");
+		assert!(
+			line.contains("sps=present"),
+			"must say SPS present, got: {line}"
+		);
+		assert!(
+			line.contains("pps=present"),
+			"must say PPS present, got: {line}"
+		);
 		assert!(line.contains("keyframes=1"), "one IDR, got: {line}");
 		assert!(line.contains("IDR"), "must name the IDR, got: {line}");
-		assert!(line.contains("codec=h264"), "must name the codec, got: {line}");
+		assert!(
+			line.contains("codec=h264"),
+			"must name the codec, got: {line}"
+		);
 	}
 
 	#[test]
@@ -1271,17 +1330,30 @@ mod tests {
 			access_unit_end: true,
 		};
 		let reduced = shrink_for_sample(&big).expect("video frame");
-		let Frame::Video { nals, keyframe, pts_90khz, .. } = &reduced else {
+		let Frame::Video {
+			nals,
+			keyframe,
+			pts_90khz,
+			..
+		} = &reduced
+		else {
 			panic!("expected a video frame back");
 		};
-		assert_eq!(nals.iter().map(|n| n.len()).sum::<usize>(), 2, "one octet per NAL");
+		assert_eq!(
+			nals.iter().map(|n| n.len()).sum::<usize>(),
+			2,
+			"one octet per NAL"
+		);
 		assert!(nals[1].starts_with(&[0x65]), "the IDR header byte survives");
 		assert!(*keyframe && *pts_90khz == 7);
 		// And the summary still reads the reduced copy the same way.
 		let line = summarize_video_startup(std::slice::from_ref(&reduced));
 		assert!(line.contains("sps=present"), "got: {line}");
 		assert!(line.contains("IDR"), "got: {line}");
-		assert!(shrink_for_sample(&audio_frame(0)).is_none(), "audio is not sampled");
+		assert!(
+			shrink_for_sample(&audio_frame(0)).is_none(),
+			"audio is not sampled"
+		);
 	}
 
 	fn video_track(ssrc: u32) -> TrackEntry {
