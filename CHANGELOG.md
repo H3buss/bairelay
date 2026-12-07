@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] — two-way-audio-and-settings branch
+## [1.3.0] — 2026-12-07
 
 ### Added
 - Two-way audio: `talk` and `audio-bridge` one-shots (go2rtc backchannel
