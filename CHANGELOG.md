@@ -14,9 +14,23 @@
 - Opt-in startup UID discovery (disabled by default) and family-state memory
   with wake-burst budgeting
 
-### Verified on\n- Reolink Video Doorbell (battery) D340B class, fw `v3.0.0.4636_25060550`, cloud-disabled,\n  paired with a mains Reolink Chime, under Home Assistant\n\n### Changed
+### Verified on
+- Reolink Video Doorbell (battery) D340B class, fw `v3.0.0.4636_25060550`, cloud-disabled,
+  paired with a mains Reolink Chime, under Home Assistant
+
+### Changed
 - Command names and identifiers in English throughout (`audio-bridge`
   canonical); published text sanitised at the MQTT boundary
+- Wake burst: `sleep` and `wifi` now outrank `ntp`, `dst` and `autoreboot` in the
+  read order, so the paid wake window spends its eight commands on the families
+  whose values move on their own. Measured on camera before the change: the plan
+  read `osd, motion, audio, denoise, pir, ntp, dst, autoreboot` and stopped at the
+  command bound naming `autoreboot`, while `general, mask, sleep, wifi, image,
+  chime` were deferred every time. `ntp`, `dst` and `autoreboot` are near-static
+  and are refreshed by the write that changes them, so the previous order paid
+  for them twice; the plan now reads `osd, motion, sleep, wifi, audio, denoise,
+  pir` and is cut at `general`. The regression test replays the pre-change order
+  to prove the measured plan is the one it replaces.
 
 ## [1.1.2] — 2026-06-08
 
